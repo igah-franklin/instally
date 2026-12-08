@@ -1,0 +1,58 @@
+{
+  "_about": "Test flows for the duplicate-tap bug. tap-burst.ts --setup installs them into a workspace, each with an exact keyword trigger, so they can also be tried by hand in the dashboard's Test chat. The same graphs are inlined in server/test/engine.test.ts.",
+  "flows": [
+    {
+      "name": "Tap burst",
+      "keyword": "burst",
+      "_case": "One button, one branch. Used by tap-burst.ts for the 20 pairs.",
+      "graph": {
+        "nodes": [
+          { "id": "start", "type": "start", "data": {} },
+          { "id": "menu", "type": "message", "data": { "text": "Want the guide?", "buttons": [{ "id": "go", "label": "Send it" }] } },
+          { "id": "branch", "type": "message", "data": { "text": "Here is the guide" } }
+        ],
+        "edges": [
+          { "id": "e1", "source": "start", "target": "menu" },
+          { "id": "e2", "source": "menu", "target": "branch", "sourceHandle": "btn:go" }
+        ]
+      }
+    },
+    {
+      "name": "Older button",
+      "keyword": "older",
+      "_case": "Tap Next on Menu A (run moves on to Menu B), then tap Other on the old Menu A: it must still resume, once.",
+      "graph": {
+        "nodes": [
+          { "id": "start", "type": "start", "data": {} },
+          { "id": "a", "type": "message", "data": { "text": "Menu A", "buttons": [{ "id": "next", "label": "Next" }, { "id": "other", "label": "Other" }] } },
+          { "id": "b", "type": "message", "data": { "text": "Menu B", "buttons": [{ "id": "done", "label": "Done" }] } },
+          { "id": "o", "type": "message", "data": { "text": "You picked Other" } },
+          { "id": "d", "type": "message", "data": { "text": "All done" } }
+        ],
+        "edges": [
+          { "id": "e1", "source": "start", "target": "a" },
+          { "id": "e2", "source": "a", "target": "b", "sourceHandle": "btn:next" },
+          { "id": "e3", "source": "a", "target": "o", "sourceHandle": "btn:other" },
+          { "id": "e4", "source": "b", "target": "d", "sourceHandle": "btn:done" }
+        ]
+      }
+    },
+    {
+      "name": "Looping menu",
+      "keyword": "loopy",
+      "_case": "More sends a tip and loops back to the same menu: the button must work on every pass, each pass once.",
+      "graph": {
+        "nodes": [
+          { "id": "start", "type": "start", "data": {} },
+          { "id": "menu", "type": "message", "data": { "text": "Another tip?", "buttons": [{ "id": "more", "label": "More" }] } },
+          { "id": "tip", "type": "message", "data": { "text": "Here is a tip" } }
+        ],
+        "edges": [
+          { "id": "e1", "source": "start", "target": "menu" },
+          { "id": "e2", "source": "menu", "target": "tip", "sourceHandle": "btn:more" },
+          { "id": "e3", "source": "tip", "target": "menu" }
+        ]
+      }
+    }
+  ]
+}

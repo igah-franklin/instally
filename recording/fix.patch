@@ -1,0 +1,298 @@
+diff --git a/server/src/db/schema.sql b/server/src/db/schema.sql
+index 521f2b4..2ad2f39 100644
+--- a/server/src/db/schema.sql
++++ b/server/src/db/schema.sql
+@@ -103,6 +103,17 @@ create table if not exists flow_runs (
+   created_at timestamptz not null default now(),
+   updated_at timestamptz not null default now()
+ );
++-- Button taps: one branch per tap.
++-- NARRATION: "Two new columns on flow_runs, added idempotently because this file runs on every boot.
++--   buttons_shown counts how many times this run has displayed a set of buttons, so every display gets its own
++--   number, even when a looping flow shows the same message again. taps_claimed records every tap the run has
++--   already acted on. Taps are claimed per run, so the claim lives on the run row and no new table is needed.
++--   Placement matters: this whole file runs as one transaction, and the CREATE INDEX below takes a SHARE lock
++--   on flow_runs. If this ALTER came after it, two processes booting together would each hold SHARE and wait
++--   for the other's exclusive lock, which is a deadlock. Putting it first means the second process simply waits."
++alter table flow_runs
++  add column if not exists buttons_shown int not null default 0,
++  add column if not exists taps_claimed text[] not null default '{}';
+ create index if not exists flow_runs_waiting_idx on flow_runs (contact_id) where status in ('waiting_button','waiting_input','delayed');
+ 
+ create table if not exists broadcasts (
+diff --git a/server/src/engine/runner.ts b/server/src/engine/runner.ts
+index 062cd20..a038de3 100644
+--- a/server/src/engine/runner.ts
++++ b/server/src/engine/runner.ts
+@@ -8,14 +8,29 @@ import type { Action, ConditionData, ContactRow, FlowGraph, FlowNode, RunRow } f
+ 
+ const MAX_STEPS = 60; // guards against loops in a badly wired flow
+ 
+-/** Button payloads carry the run and node so a tap can resume exactly where it was shown. */
+-export const buttonPayload = (runId: string, nodeId: string, buttonId: string) => `pw:${runId}:${nodeId}:${buttonId}`;
++/**
++ * Button payloads carry the run and node so a tap can resume exactly where it was shown,
++ * plus the display number so every display of a button set has its own payload.
++ */
++// NARRATION: "The payload used to be run, node and button, so the same message shown twice in a loop produced the
++//   very same string, and two taps on it were indistinguishable. I'm adding a fifth part: the display number.
++//   It's written in base 36 to keep it short. Builder ids put the payload at 57 bytes, and Telegram silently cuts
++//   callback_data at 64. So there are 7 bytes left: one for the colon and up to six base-36 digits, which is
++//   over two billion displays per run before anything could be cut."
++export const buttonPayload = (runId: string, nodeId: string, buttonId: string, shown: number) =>
++  `pw:${runId}:${nodeId}:${buttonId}:${shown.toString(36)}`;
+ 
+ export function parseButtonPayload(p: string | undefined) {
+   if (!p?.startsWith('pw:')) return null;
+-  const [, runId, nodeId, buttonId] = p.split(':');
++  const [, runId, nodeId, buttonId, shown] = p.split(':');
+   if (!runId || !nodeId || !buttonId) return null;
+-  return { runId, nodeId, buttonId };
++  // NARRATION: "The tap key is everything after the run id. The run id already picks the row, so inside that row
++  //   node + button + display number names exactly one button on exactly one message. A second tap on it has
++  //   the same key, a button from an older message has a different one, and the same button on the next pass
++  //   of a loop has a new display number. Old four-part payloads already sitting in chats have no display
++  //   number. They still work, and their key is just node + button, so even they can only be acted on once."
++  const tapKey = shown ? `${nodeId}:${buttonId}:${shown}` : `${nodeId}:${buttonId}`;
++  return { runId, nodeId, buttonId, tapKey };
+ }
+ 
+ async function loadGraph(flowId: string) {
+@@ -130,10 +145,21 @@ async function execute(run: RunRow, node: FlowNode | undefined) {
+ 
+       case 'message': {
+         const buttons = (node.data.buttons ?? []).filter((b) => b.label?.trim());
++        // NARRATION: "Before the buttons go out, the run counts this display. One UPDATE ... RETURNING both increments
++        //   the counter and reads it back, so even two jobs on the same run can never get the same number.
++        //   Messages without buttons skip this, so they don't use up a number."
++        let shown = 0;
++        if (buttons.length) {
++          const [counted] = await q<{ buttons_shown: number }>(
++            'update flow_runs set buttons_shown = buttons_shown + 1 where id = $1 returning buttons_shown',
++            [run.id],
++          );
++          shown = counted.buttons_shown;
++        }
+         await send(run, contact, {
+           text: renderText(node.data.text ?? '', contact),
+           imageUrl: node.data.imageUrl || undefined,
+-          buttons: buttons.map((b) => ({ label: b.label, payload: buttonPayload(run.id, node!.id, b.id) })),
++          buttons: buttons.map((b) => ({ label: b.label, payload: buttonPayload(run.id, node!.id, b.id, shown) })),
+         });
+         if (buttons.length) return setRun(run, { status: 'waiting_button', node_id: node.id });
+         node = nextNode(graph, node.id);
+@@ -216,6 +242,25 @@ export async function handleButton(contactId: string, payload: string): Promise<
+   const graph = await loadGraph(run.flow_id);
+   if (!graph.nodes.some((n) => n.id === parsed.nodeId)) return false;
+ 
++  // Claim this tap before acting on it: the first copy of a tap runs the branch, every repeat is dropped.
++  // NARRATION: "This is the actual fix. Before, nothing here checked whether this tap had already been handled, so
++  //   a second tap 2 seconds later simply ran the branch again (the replay), and two taps at the same moment
++  //   both got through on two of the 8 worker slots (the race). Now the tap is claimed with one conditional
++  //   UPDATE: add the tap key to taps_claimed only if it isn't already there. Postgres locks the row for the
++  //   update, so when two workers arrive together the second one waits, re-checks the WHERE against the
++  //   committed row, finds its key already there and updates nothing. Exactly one tap wins, with no lock held
++  //   across any network send."
++  const claimed = await one(
++    `update flow_runs set taps_claimed = array_append(taps_claimed, $3)
++     where id = $1 and contact_id = $2 and not ($3 = any(taps_claimed))
++     returning id`,
++    [run.id, contactId, parsed.tapKey],
++  );
++  // NARRATION: "If the claim failed, this tap is a repeat. We return true, meaning 'handled', not false. False would
++  //   let the button's label fall through to the input step and keyword triggers, and could start a different
++  //   flow. The duplicate is still saved in the inbox; it just doesn't run the branch again."
++  if (!claimed) return true;
++
+   // Tapping an old button supersedes any other active run.
+   await q(
+     `update flow_runs set status = 'cancelled' where contact_id = $1 and id <> $2 and status in ('waiting_button','waiting_input','delayed')`,
+diff --git a/server/test/channels.test.ts b/server/test/channels.test.ts
+index dbf6dcb..78dad65 100644
+--- a/server/test/channels.test.ts
++++ b/server/test/channels.test.ts
+@@ -104,8 +104,14 @@ test('Telegram: private messages and button taps; groups ignored', () => {
+ });
+ 
+ test('Button payloads fit Telegram’s 64-byte callback limit', () => {
+-  const p = buttonPayload(crypto.randomUUID(), 'n_abc123', 'b_xyz789');
++  // NARRATION: "36^6 - 1 is the largest display number that still fits in six base-36 digits, 'zzzzzz'. With
++  //   builder-style ids the payload is exactly 64 bytes, right at Telegram's limit and not one byte over, so the
++  //   display number can never be silently cut off."
++  const p = buttonPayload(crypto.randomUUID(), 'n_abc123', 'b_xyz789', 36 ** 6 - 1);
+   assert.ok(Buffer.byteLength(p) <= 64, `${p.length} bytes`);
+   assert.deepEqual(parseButtonPayload(p)?.nodeId, 'n_abc123');
++  assert.equal(parseButtonPayload(p)?.tapKey, 'n_abc123:b_xyz789:zzzzzz');
++  // NARRATION: "Payloads sent before this change have four parts. They must still parse, with a key of node + button."
++  assert.equal(parseButtonPayload('pw:r:n:b')?.tapKey, 'n:b');
+   assert.equal(parseButtonPayload('GET_STARTED'), null);
+ });
+diff --git a/server/test/engine.test.ts b/server/test/engine.test.ts
+index 0f1fac6..8d24366 100644
+--- a/server/test/engine.test.ts
++++ b/server/test/engine.test.ts
+@@ -9,7 +9,7 @@ import { migrate, pool, q } from '../src/db/index.js';
+ import { startWorker } from '../src/worker.js';
+ import { keywordMatches } from '../src/engine/inbound.js';
+ import { redis } from '../src/redis.js';
+-import { queue } from '../src/queue.js';
++import { enqueue, queue } from '../src/queue.js';
+ 
+ let app: Awaited<ReturnType<typeof buildApp>>;
+ let worker: ReturnType<typeof startWorker>;
+@@ -224,3 +224,155 @@ test('test-chat contacts stay out of stats and the contact list', async () => {
+   const [sandbox] = await api('GET', '/api/channels');
+   assert.equal((await api('GET', `/api/contacts?channel=${sandbox.id}`)).total, 1, 'still reachable when asked for explicitly');
+ });
++
++// ─── Button taps: one branch per tap ───────────────────
++// NARRATION: "These three tests fail on the old code and pass on the fix. They push taps straight onto the BullMQ
++//   queue, exactly the way a webhook does. That lets two taps land on two of the 8 worker slots at the same
++//   moment, which a real chat can't do on demand, and it skips the test chat's 60-a-minute rate limit. Each
++//   contact gets its own external id, so every pair runs on its own run."
++
++/** A contact's message, as the worker delivers it from the webhook queue. */
++async function inbound(externalId: string, text: string, payload?: string) {
++  const sandbox = (await api('GET', '/api/channels')).find((c: any) => c.type === 'sandbox');
++  await enqueue({ kind: 'inbound', event: { kind: 'message', channelId: sandbox.id, externalId, text, payload } });
++}
++
++/** Everything the bot has sent to one contact, oldest first. */
++async function botMessages(externalId: string): Promise<{ text: string; payload: any }[]> {
++  return q(
++    `select m.text, m.payload from messages m join contacts c on c.id = m.contact_id
++     where c.external_id = $1 and m.direction = 'out' order by m.created_at, m.id`,
++    [externalId],
++  );
++}
++
++/** Wait until `check` passes, then a little longer so any duplicate has time to arrive too. */
++async function settle(check: () => Promise<boolean>, timeout = 10000) {
++  const end = Date.now() + timeout;
++  while (Date.now() < end && !(await check())) await sleep(100);
++  await sleep(800);
++}
++
++const count = (msgs: { text: string }[], text: string) => msgs.filter((m) => m.text === text).length;
++const buttonsOf = (msg: { payload: any }) => Object.fromEntries(msg.payload.buttons.map((b: any) => [b.label, b.payload]));
++
++test('a tapped button sends its branch once: 20 simultaneous pairs, then a repeat 2 s later', async () => {
++  const flow = await api('POST', '/api/flows', { name: 'Burst' });
++  await api('PUT', `/api/flows/${flow.id}`, {
++    active: true,
++    graph: {
++      nodes: [
++        { id: 'start', type: 'start', data: {} },
++        { id: 'menu', type: 'message', data: { text: 'Want the guide?', buttons: [{ id: 'go', label: 'Send it' }] } },
++        { id: 'branch', type: 'message', data: { text: 'Here is the guide' } },
++      ],
++      edges: [
++        { id: 'e1', source: 'start', target: 'menu' },
++        { id: 'e2', source: 'menu', target: 'branch', sourceHandle: 'btn:go' },
++      ],
++    },
++  });
++  await api('PUT', `/api/flows/${flow.id}/triggers`, [{ type: 'keyword', config: { keywords: ['burst'], match: 'exact' } }]);
++
++  const ids = Array.from({ length: 20 }, (_, i) => `pair-${Date.now()}-${i}`);
++  await Promise.all(ids.map((id) => inbound(id, 'burst')));
++  await settle(async () => (await Promise.all(ids.map(botMessages))).every((m) => m.length >= 1));
++  const payloads = await Promise.all(ids.map(async (id) => buttonsOf((await botMessages(id))[0])['Send it']));
++
++  // NARRATION: "Gap 0: both taps of every pair go on the queue together, 40 jobs for 8 workers. This is the race."
++  await Promise.all(ids.flatMap((id, i) => [inbound(id, 'Send it', payloads[i]), inbound(id, 'Send it', payloads[i])]));
++  await settle(async () => (await Promise.all(ids.map(botMessages))).every((m) => count(m, 'Here is the guide') >= 1));
++  for (const id of ids) assert.equal(count(await botMessages(id), 'Here is the guide'), 1, `${id}: simultaneous pair sent the branch twice`);
++
++  // NARRATION: "Gap 2000: the same buttons tapped again two seconds later, long after the first tap finished. No
++  //   concurrency is involved at all, so this is the replay. It still has to send nothing."
++  await sleep(2000);
++  await Promise.all(ids.map((id, i) => inbound(id, 'Send it', payloads[i])));
++  await settle(async () => false, 1200);
++  for (const id of ids) assert.equal(count(await botMessages(id), 'Here is the guide'), 1, `${id}: a repeat 2 s later sent the branch again`);
++});
++
++test('an older button still resumes its branch, once', async () => {
++  const flow = await api('POST', '/api/flows', { name: 'Older' });
++  await api('PUT', `/api/flows/${flow.id}`, {
++    active: true,
++    graph: {
++      nodes: [
++        { id: 'start', type: 'start', data: {} },
++        { id: 'a', type: 'message', data: { text: 'Menu A', buttons: [{ id: 'next', label: 'Next' }, { id: 'other', label: 'Other' }] } },
++        { id: 'b', type: 'message', data: { text: 'Menu B', buttons: [{ id: 'done', label: 'Done' }] } },
++        { id: 'o', type: 'message', data: { text: 'You picked Other' } },
++        { id: 'd', type: 'message', data: { text: 'All done' } },
++      ],
++      edges: [
++        { id: 'e1', source: 'start', target: 'a' },
++        { id: 'e2', source: 'a', target: 'b', sourceHandle: 'btn:next' },
++        { id: 'e3', source: 'a', target: 'o', sourceHandle: 'btn:other' },
++        { id: 'e4', source: 'b', target: 'd', sourceHandle: 'btn:done' },
++      ],
++    },
++  });
++  await api('PUT', `/api/flows/${flow.id}/triggers`, [{ type: 'keyword', config: { keywords: ['older'], match: 'exact' } }]);
++
++  const id = `older-${Date.now()}`;
++  await inbound(id, 'older');
++  await settle(async () => count(await botMessages(id), 'Menu A') === 1);
++  const menuA = buttonsOf((await botMessages(id))[0]);
++
++  await inbound(id, 'Next', menuA.Next);
++  await settle(async () => count(await botMessages(id), 'Menu B') === 1);
++
++  // NARRATION: "The run has moved on to Menu B, so it's no longer waiting on Menu A. Tapping Other on the old Menu A
++  //   must still resume its branch. That's why the claim can't be 'status = waiting_button': that check would
++  //   silently drop this tap."
++  await inbound(id, 'Other', menuA.Other);
++  await settle(async () => count(await botMessages(id), 'You picked Other') === 1);
++
++  // NARRATION: "...but only once. Tapping old Other again, or old Next again, sends nothing."
++  await inbound(id, 'Other', menuA.Other);
++  await inbound(id, 'Next', menuA.Next);
++  await settle(async () => false, 1500);
++  const msgs = await botMessages(id);
++  assert.equal(count(msgs, 'You picked Other'), 1, 'older button replayed');
++  assert.equal(count(msgs, 'Menu B'), 1, 'first button replayed');
++});
++
++test('a looping button works on every pass, and each pass only once', async () => {
++  const flow = await api('POST', '/api/flows', { name: 'Loop' });
++  await api('PUT', `/api/flows/${flow.id}`, {
++    active: true,
++    graph: {
++      nodes: [
++        { id: 'start', type: 'start', data: {} },
++        { id: 'menu', type: 'message', data: { text: 'Another tip?', buttons: [{ id: 'more', label: 'More' }] } },
++        { id: 'tip', type: 'message', data: { text: 'Here is a tip' } },
++      ],
++      edges: [
++        { id: 'e1', source: 'start', target: 'menu' },
++        { id: 'e2', source: 'menu', target: 'tip', sourceHandle: 'btn:more' },
++        { id: 'e3', source: 'tip', target: 'menu' }, // back to the same menu: a loop
++      ],
++    },
++  });
++  await api('PUT', `/api/flows/${flow.id}/triggers`, [{ type: 'keyword', config: { keywords: ['loopy'], match: 'exact' } }]);
++
++  const id = `loop-${Date.now()}`;
++  await inbound(id, 'loopy');
++  await settle(async () => count(await botMessages(id), 'Another tip?') === 1);
++  const pass1 = buttonsOf((await botMessages(id)).filter((m) => m.text === 'Another tip?')[0]).More;
++
++  await inbound(id, 'More', pass1);
++  await settle(async () => count(await botMessages(id), 'Another tip?') === 2);
++  const pass2 = buttonsOf((await botMessages(id)).filter((m) => m.text === 'Another tip?')[1]).More;
++  // NARRATION: "Same run, same node, same button, but the second pass has a different payload. If the key were the
++  //   bare payload, this is where the loop would break."
++  assert.notEqual(pass2, pass1, 'each pass of the loop needs its own payload');
++
++  await inbound(id, 'More', pass2);
++  await settle(async () => count(await botMessages(id), 'Here is a tip') === 2);
++
++  // NARRATION: "And the first pass's button, tapped again now, is still a repeat."
++  await inbound(id, 'More', pass1);
++  await settle(async () => false, 1500);
++  assert.equal(count(await botMessages(id), 'Here is a tip'), 2);
++});
