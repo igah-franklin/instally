@@ -12,11 +12,13 @@ const MAX_STEPS = 60; // guards against loops in a badly wired flow
  * Button payloads carry the run and node so a tap can resume exactly where it was shown,
  * plus the display number so every display of a button set has its own payload.
  */
-// NARRATION: "The payload used to be run, node and button, so the same message shown twice in a loop produced the
-//   very same string, and two taps on it were indistinguishable. I'm adding a fifth part: the display number.
-//   It's written in base 36 to keep it short. Builder ids put the payload at 57 bytes, and Telegram silently cuts
-//   callback_data at 64. So there are 7 bytes left: one for the colon and up to six base-36 digits, which is
-//   over two billion displays per run before anything could be cut."
+// NARRATION: "I am in server/src/engine/runner.ts at line 12 in the WebStorm editor, updating the buttonPayload
+//   function. Previously, buttonPayload only combined pw, runId, nodeId, and buttonId, so showing the same message
+//   twice in a looping flow produced the exact same payload string and made two taps look identical. I am adding a
+//   fourth parameter called shown of type number and appending colon followed by shown.toString(36) to the template
+//   string so every display of a button set gets its own unique fifth segment. I am encoding shown in base 36 to keep
+//   the payload short: with builder-style IDs the first four parts take 57 bytes and Telegram cuts callback_data at
+//   64 bytes, leaving 7 bytes for the colon and up to six base-36 digits—more than two billion displays per run."
 export const buttonPayload = (runId: string, nodeId: string, buttonId: string, shown: number) =>
   `pw:${runId}:${nodeId}:${buttonId}:${shown.toString(36)}`;
 
@@ -24,11 +26,13 @@ export function parseButtonPayload(p: string | undefined) {
   if (!p?.startsWith('pw:')) return null;
   const [, runId, nodeId, buttonId, shown] = p.split(':');
   if (!runId || !nodeId || !buttonId) return null;
-  // NARRATION: "The tap key is everything after the run id. The run id already picks the row, so inside that row
-  //   node + button + display number names exactly one button on exactly one message. A second tap on it has
-  //   the same key, a button from an older message has a different one, and the same button on the next pass
-  //   of a loop has a new display number. Old four-part payloads already sitting in chats have no display
-  //   number. They still work, and their key is just node + button, so even they can only be acted on once."
+  // NARRATION: "Now I am moving down inside parseButtonPayload in server/src/engine/runner.ts to split out the fifth
+  //   segment called shown and build a tapKey string. Because runId already selects the exact flow_runs row, combining
+  //   nodeId, buttonId, and shown inside tapKey uniquely identifies one button on one specific message display. A
+  //   double tap on the same button produces the same tapKey, a button on an older message produces a different tapKey,
+  //   and the same button on the next pass of a looping menu gets a new shown number. I am using a ternary so older
+  //   four-part payloads already sitting in customer chats without a shown segment still parse with nodeId colon
+  //   buttonId as their tapKey, letting them resume once too. Finally I am returning runId, nodeId, buttonId, and tapKey."
   const tapKey = shown ? `${nodeId}:${buttonId}:${shown}` : `${nodeId}:${buttonId}`;
   return { runId, nodeId, buttonId, tapKey };
 }
@@ -145,9 +149,13 @@ async function execute(run: RunRow, node: FlowNode | undefined) {
 
       case 'message': {
         const buttons = (node.data.buttons ?? []).filter((b) => b.label?.trim());
-        // NARRATION: "Before the buttons go out, the run counts this display. One UPDATE ... RETURNING both increments
-        //   the counter and reads it back, so even two jobs on the same run can never get the same number.
-        //   Messages without buttons skip this, so they don't use up a number."
+        // NARRATION: "I am inside the execute function's case 'message' block in server/src/engine/runner.ts, right
+        //   below const buttons. Before calling send, I am declaring let shown equal to 0, and if buttons.length is
+        //   non-zero I am running an atomic SQL query: update flow_runs set buttons_shown = buttons_shown + 1 where
+        //   id = $1 returning buttons_shown, then storing counted.buttons_shown in shown. Using one UPDATE RETURNING
+        //   increments and reads the counter in a single database step so two concurrent worker jobs on the same run
+        //   can never receive the same display number, while plain messages without buttons skip the update. Right
+        //   below, inside buttons.map, I am passing shown as the fourth argument to buttonPayload."
         let shown = 0;
         if (buttons.length) {
           const [counted] = await q<{ buttons_shown: number }>(
@@ -243,22 +251,27 @@ export async function handleButton(contactId: string, payload: string): Promise<
   if (!graph.nodes.some((n) => n.id === parsed.nodeId)) return false;
 
   // Claim this tap before acting on it: the first copy of a tap runs the branch, every repeat is dropped.
-  // NARRATION: "This is the actual fix. Before, nothing here checked whether this tap had already been handled, so
-  //   a second tap 2 seconds later simply ran the branch again (the replay), and two taps at the same moment
-  //   both got through on two of the 8 worker slots (the race). Now the tap is claimed with one conditional
-  //   UPDATE: add the tap key to taps_claimed only if it isn't already there. Postgres locks the row for the
-  //   update, so when two workers arrive together the second one waits, re-checks the WHERE against the
-  //   committed row, finds its key already there and updates nothing. Exactly one tap wins, with no lock held
-  //   across any network send."
+  // NARRATION: "Now I am inside handleButton in server/src/engine/runner.ts, right below the graph.nodes.some guard
+  //   and right above the comment about superseding older runs. Before the fix, handleButton never checked whether a
+  //   tap had already been used, so a repeat tap two seconds later re-ran the branch as an unguarded replay, and two
+  //   simultaneous taps ran together across two of the 8 BullMQ worker slots as a concurrency race. I am typing a
+  //   single conditional Postgres query assigned to const claimed: update flow_runs set taps_claimed =
+  //   array_append(taps_claimed, $3) where id = $1 and contact_id = $2 and not ($3 = any(taps_claimed)) returning id,
+  //   passing run.id, contactId, and parsed.tapKey. Postgres acquires a row lock during the update, so if two workers
+  //   arrive at the exact same millisecond, the second worker waits, re-checks the WHERE clause against the committed
+  //   row, sees parsed.tapKey already in taps_claimed, and updates zero rows. Exactly one tap wins without holding any
+  //   database lock across Telegram or Meta network calls."
   const claimed = await one(
     `update flow_runs set taps_claimed = array_append(taps_claimed, $3)
      where id = $1 and contact_id = $2 and not ($3 = any(taps_claimed))
      returning id`,
     [run.id, contactId, parsed.tapKey],
   );
-  // NARRATION: "If the claim failed, this tap is a repeat. We return true, meaning 'handled', not false. False would
-  //   let the button's label fall through to the input step and keyword triggers, and could start a different
-  //   flow. The duplicate is still saved in the inbox; it just doesn't run the branch again."
+  // NARRATION: "Right below the claimed query in handleButton, I am typing if (!claimed) return true. When claimed is
+  //   null, the tap is a duplicate and must not run the branch again. I am returning true rather than false because
+  //   handleInboundMessage treats true as already handled; returning false would let the button's label text fall
+  //   through into handleTextReply and keyword triggers and potentially start another flow. The incoming tap is still
+  //   logged in the messages table for the inbox, while the duplicate branch execution is stopped."
   if (!claimed) return true;
 
   // Tapping an old button supersedes any other active run.

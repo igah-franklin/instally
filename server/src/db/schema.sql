@@ -104,13 +104,17 @@ create table if not exists flow_runs (
   updated_at timestamptz not null default now()
 );
 -- Button taps: one branch per tap.
--- NARRATION: "Two new columns on flow_runs, added idempotently because this file runs on every boot.
---   buttons_shown counts how many times this run has displayed a set of buttons, so every display gets its own
---   number, even when a looping flow shows the same message again. taps_claimed records every tap the run has
---   already acted on. Taps are claimed per run, so the claim lives on the run row and no new table is needed.
---   Placement matters: this whole file runs as one transaction, and the CREATE INDEX below takes a SHARE lock
---   on flow_runs. If this ALTER came after it, two processes booting together would each hold SHARE and wait
---   for the other's exclusive lock, which is a deadlock. Putting it first means the second process simply waits."
+-- NARRATION: "I am in server/src/db/schema.sql in the WebStorm editor, clicking at the end of line 105 right below
+--   the closing parenthesis of create table if not exists flow_runs and right above create index if not exists
+--   flow_runs_waiting_idx on line 106. I am typing an alter table flow_runs statement with add column if not exists
+--   buttons_shown int not null default 0 and add column if not exists taps_claimed text array not null default empty
+--   array. I am adding these two columns idempotently because schema.sql runs on every server boot. buttons_shown
+--   counts how many times a flow run has displayed a set of buttons so every display gets its own number, even when a
+--   looping flow shows the same message again. taps_claimed stores every tap key the flow run has already acted on,
+--   directly on the flow_runs row so no separate table is needed. I am placing alter table flow_runs above
+--   flow_runs_waiting_idx on line 106 because schema.sql runs as one transaction: the create index statement takes a
+--   SHARE lock on flow_runs, so putting alter table after create index could cause two booting processes to deadlock
+--   waiting for each other's lock. Putting alter table first lets a second process wait cleanly."
 alter table flow_runs
   add column if not exists buttons_shown int not null default 0,
   add column if not exists taps_claimed text[] not null default '{}';

@@ -104,14 +104,19 @@ test('Telegram: private messages and button taps; groups ignored', () => {
 });
 
 test('Button payloads fit Telegram’s 64-byte callback limit', () => {
-  // NARRATION: "36^6 - 1 is the largest display number that still fits in six base-36 digits, 'zzzzzz'. With
-  //   builder-style ids the payload is exactly 64 bytes, right at Telegram's limit and not one byte over, so the
-  //   display number can never be silently cut off."
+  // NARRATION: "I am in server/test/channels.test.ts inside the test 'Button payloads fit Telegram's 64-byte callback
+  //   limit' at line 107. I am updating the buttonPayload call to pass 36 ** 6 - 1 as the fourth shown argument—the
+  //   largest number that fits in six base-36 digits, which formats as 'zzzzzz'. Next I am keeping the 64-byte length
+  //   assertion and adding assert.equal(parseButtonPayload(p)?.tapKey, 'n_abc123:b_xyz789:zzzzzz') to prove that even
+  //   at the worst-case display number the payload is exactly 64 bytes and Telegram will never truncate the display
+  //   number."
   const p = buttonPayload(crypto.randomUUID(), 'n_abc123', 'b_xyz789', 36 ** 6 - 1);
   assert.ok(Buffer.byteLength(p) <= 64, `${p.length} bytes`);
   assert.deepEqual(parseButtonPayload(p)?.nodeId, 'n_abc123');
   assert.equal(parseButtonPayload(p)?.tapKey, 'n_abc123:b_xyz789:zzzzzz');
-  // NARRATION: "Payloads sent before this change have four parts. They must still parse, with a key of node + button."
+  // NARRATION: "On the next line in server/test/channels.test.ts, I am adding assert.equal(parseButtonPayload('pw:r:n:b')?.tapKey,
+  //   'n:b') to verify backward compatibility so legacy four-part button payloads already sitting in customer chats
+  //   still parse and get claimed using nodeId colon buttonId."
   assert.equal(parseButtonPayload('pw:r:n:b')?.tapKey, 'n:b');
   assert.equal(parseButtonPayload('GET_STARTED'), null);
 });

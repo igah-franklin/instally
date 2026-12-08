@@ -1,8 +1,25 @@
 # Recording guide: "a button tapped twice sends its branch twice"
 
-This is your script for the session. It lists every file the fix touches, the order to open them in, the exact lines to change, what to show in DataGrip and Redis Insight, and a closing epilogue.
+This is your click-by-click, word-for-word script for the session. It follows your exact **Topology** in order with zero extra app switches, includes only what you actually do on camera, and uses clear **What / Where / Why** narration throughout:
 
-Every changed spot in the code carries a `// NARRATION:` (or `-- NARRATION:` in SQL) comment. That comment is what you say out loud while typing that line. Before the fix ships, remove the comments with a search for `NARRATION` (see "After recording").
+> **Topology:** `WebStorm (LOOKUP)` → `Redis Insight (LOOKUP)` → `DataGrip (LOOKUP)` → `WebStorm (CREATE)` → `WebStorm (MODIFY)` → `WebStorm (LOOKUP)`
+
+Every changed spot in the four code files carries a matching `// NARRATION:` (or `-- NARRATION:` in SQL) comment. Before the fix ships, remove those `NARRATION` comments across the four files (see Section 9: "After recording").
+
+---
+
+## Narration Rules (Read Before Recording)
+
+Every action on screen must narrate the **Three W's** so a listener with their eyes closed could follow along:
+
+1. **WHAT** you are doing — moving your cursor, clicking, scrolling, switching apps, typing a command, typing code, or reading output.
+2. **WHERE** it is on the screen — the exact app, dock/window region, panel/toolbar/tab/menu name, neighboring control, and (in code) the exact file path and line number.
+3. **WHY** you are doing it — the purpose of every sub-goal, workflow step, and non-obvious click or line of code.
+
+**Strict habits to follow:**
+- **Never use vague pointer words** like *"here"*, *"this"*, *"that"*, *"this button"*, *"this menu"*, or *"this line"*. Name the exact control, tab, file, column, value, or line number instead.
+- **In code**, always name the file, the line number your cursor is on, the code you are reading or typing, and why it matters.
+- **Never leave long silences.** Whenever a command, test suite, server restart, or query is running, read the **"While waiting, say:"** lines out loud.
 
 ---
 
@@ -13,129 +30,306 @@ Every changed spot in the code carries a `// NARRATION:` (or `-- NARRATION:` in 
 | # | File | What changes | How to open it in WebStorm |
 |---|------|--------------|----------------------------|
 | 1 | `server/src/db/schema.sql` | Two new columns on `flow_runs`: `buttons_shown` and `taps_claimed` | ⇧⌘O → type `schema.sql` → ⌘L → line number |
-| 2 | `server/src/engine/runner.ts` | Payload gets a display number, each display is counted, and each tap is claimed atomically | ⇧⌘O → `runner.ts` |
-| 3 | `server/test/channels.test.ts` | The byte-limit test now proves the worst-case payload still fits in 64 bytes | ⇧⌘O → `channels.test.ts` |
-| 4 | `server/test/engine.test.ts` | Three new tests: 20 simultaneous pairs plus a repeat 2 s later, older button, loop pass | ⇧⌘O → `engine.test.ts` |
+| 2 | `server/src/engine/runner.ts` | Payload gets a display number, each display is counted, and each tap is claimed atomically | ⇧⌘O → type `runner.ts` |
+| 3 | `server/test/channels.test.ts` | The byte-limit test now proves the worst-case payload still fits in 64 bytes and old 4-part payloads still parse | ⇧⌘O → type `channels.test.ts` |
+| 4 | `server/test/engine.test.ts` | Three new tests: 20 simultaneous pairs plus a repeat 2 s later, older button, and looping button | ⇧⌘O → type `engine.test.ts` |
 
-Nothing else in `server/` or `web/` changes. The worker still runs at `concurrency: 8` (`server/src/worker.ts:35`).
+Nothing else in `server/` or `web/` changes. The worker stays at `concurrency: 8` (`server/src/worker.ts`, line 35).
 
 ### Recording files (in `recording/`, not part of the app)
 
 | File | Role |
 |------|------|
 | `recording/tap-burst.ts` | **Input 3.** Fires N tap pairs at the BullMQ queue with a set gap and counts copies of the branch per pair. Contains no fix. |
-| `recording/test-flows.json` | **Input 4.** The three test flows (burst, older button, looping menu). `tap-burst.ts --setup` installs them. |
-| `recording/BUG-REPORT.md` | **Input 2 (draft).** The backend lead's bug report. Edit it into your own words. |
-| `recording/ROOT-CAUSE.md` | **Final output 2 (draft).** The root-cause note. Swap in your own numbers after recording. |
-| `recording/logs/reference-*.txt` | My measured runs, so you know what to expect. Your on-camera logs are **final output 3**. |
-| `recording/fix.patch` | The complete fix as a patch, as a backup. |
+| `recording/test-flows.json` | **Input 4.** The three test flows (`Tap burst`, `Older button`, `Looping menu`). `tap-burst.ts --setup` installs them. |
+| `recording/BUG-REPORT.md` | **Input 2.** The backend lead's bug report. |
+| `recording/ROOT-CAUSE.md` | **Final output 2.** The root-cause note. Update with your recorded numbers during Stage 5. |
+| `recording/logs/reference-*.txt` | Reference measured runs so you know what to expect. Your on-camera logs are **final output 3**. |
+| `recording/fix.patch` | Complete fix as a patch backup (synced with the four code files). |
 
 ---
 
 ## 1. Before you press record
 
-1. **Reset the code to the bug, keeping the fix safe:**
-   ```bash
-   git stash push -m "duplicate-tap fix" -- server/src server/test
-   ```
-   After this, `runner.ts`, `schema.sql` and the two test files are back to the original code. `recording/` is untouched because it isn't tracked yet. To bring the fix back: `git stash pop`, or `git apply recording/fix.patch`.
-2. Start Postgres and Redis (`docker compose up -d`, or your local ones) and make sure `.env` points at them.
-3. Start the app: `npm run dev`. The worker runs in-process, and the schema migrates on boot.
-4. Sign up in the dashboard once, if this database has no account yet.
-5. Install the test flows: `npx tsx recording/tap-burst.ts --setup`
-6. **DataGrip:** connect to the app database and open a console with the three queries in section 6.
-7. **Redis Insight:** connect to the app's Redis and filter keys by `bull:pingwell:*`.
-8. **WebStorm:** open the repo, and open the four files from section 0 as tabs in that order.
+1. **Reset the four app files to the buggy state (keeping the fix backed up in `recording/fix.patch`):**
+   - If the fix is already committed on your branch:
+     ```bash
+     git apply -R recording/fix.patch
+     ```
+     (To restore anytime: `git checkout -- server/src server/test` or `git apply recording/fix.patch`.)
+   - If the fix is uncommitted:
+     ```bash
+     git stash push -m "duplicate-tap fix" -- server/src server/test
+     ```
+2. Start Postgres and Redis (`docker compose up -d`, or your local instances) and make sure `.env` points at them.
+3. Start the app in WebStorm's first **Terminal** tab: `npm run dev`. The BullMQ worker runs in-process, and `schema.sql` migrates on boot. Open a second **Terminal** tab right next to it for running `npm test`, `tap-burst.ts`, and `npm run typecheck`.
+4. If this database has no account yet, sign up once in the dashboard before recording, then close/minimize the browser—you will not need the browser during recording.
+5. Install the test flows: `npx tsx recording/tap-burst.ts --setup`.
+6. **Redis Insight:** connect to the app's Redis instance and type `bull:pingwell:*` into the key filter box at the top left of the Browser view.
+7. **DataGrip:** connect to the `pingwell` Postgres database and open a SQL query console containing the three queries in Section 8.
+8. **WebStorm:** open the repo, open the four code files as tabs along the top editor tab bar in left-to-right order (`schema.sql`, `runner.ts`, `channels.test.ts`, `engine.test.ts`), and also open `recording/BUG-REPORT.md` as your active tab so you start on it. Make sure line numbers are visible in the left editor gutter.
 
-> If you run the test suite against a **brand-new, empty** database, the first run can fail with `duplicate key ... pg_extension_name_index`. That's an existing race between the test files on `create extension pgcrypto`, it happens on the original code too, and it isn't part of this bug. Run `npm run migrate:dev -w server` once first.
+> If you run the test suite against a **brand-new, empty** database, the first run can fail with `duplicate key ... pg_extension_name_index`. That is an existing race between the test files on `create extension pgcrypto` and is not part of this bug. Run `npm run migrate:dev -w server` once first.
 
 ---
 
-## 2. Phase 1: Reproduce
+## 2. Stage 1 — WebStorm (`LOOKUP`): Reproduce & Diagnose
 
-| Step | Where | Do | Say |
-|---|---|---|---|
-| 1.1 | Terminal | `npm test`. All **20** existing tests pass (auth 5, channels 7, engine 8). | "Everything is green. The suite only ever taps a button once, so it can't see this bug." |
-| 1.2 | Terminal | `npx tsx recording/tap-burst.ts --gap 0 --out recording/logs/before-gap0.txt` | "20 contacts, each taps the same button twice at the same moment." |
-| 1.3 | Terminal | Result: **20/20 DUPLICATE**, copies = 2 for every pair. | "Every pair got the branch twice." |
-| 1.4 | DataGrip | Query A (copies per contact) | "Two outgoing copies for every contact, confirmed in the database." |
-| 1.5 | Redis Insight | Open two `bull:pingwell:<id>` job hashes from the same pair and compare `processedOn`. | "Both taps were picked up within the same few milliseconds, on two of the 8 worker slots." |
+### Step 1.1: Open the session and read `recording/BUG-REPORT.md`
+- **Where:** WebStorm main editor pane, `recording/BUG-REPORT.md` tab.
+- **Do:** Scroll gently down lines 1–21 of `recording/BUG-REPORT.md` while reading the problem and rules.
+- **Say:**
+  > "Hello, I am starting inside **WebStorm** with the `recording/BUG-REPORT.md` tab open in the main editor pane in the center of the screen so I can review the backend lead's bug report before making any changes. Reading lines 5 through 21 of `recording/BUG-REPORT.md`, when a contact taps a flow button twice in our Fastify and TypeScript DM automation app, every message in that button's branch is sent twice. My goal is to reproduce the bug, prove from evidence whether the cause is a concurrency race or an unguarded replay, decide which key uniquely identifies a tap, write failing tests first, implement the fix in WebStorm while keeping older buttons working, looping menus working on every pass, Telegram payloads within 64 bytes, and worker concurrency at 8, and deliver the verified fix with a root-cause note in `recording/ROOT-CAUSE.md`."
 
-## 3. Phase 2: Race or replay?
+### Step 1.2: Run the baseline test suite (`npm test`)
+- **Where:** WebStorm bottom **Terminal** tool window (second terminal tab, to the right of the running `npm run dev` tab).
+- **Do:** Click inside the second tab in the bottom WebStorm Terminal tool window, type `npm test`, and press Enter.
+- **Say:**
+  > "Now I am moving my cursor down to the bottom of **WebStorm** and clicking inside the second tab of the **Terminal** tool window, next to the running `npm run dev` tab, to check our baseline tests. I am typing `npm test` at the shell prompt and pressing Enter."
+- **While waiting, say:**
+  > "While `npm test` is running in the bottom WebStorm Terminal pane, Node's test runner is executing `auth.test.ts`, `channels.test.ts`, and `engine.test.ts` against Postgres, Redis, and the BullMQ worker."
+- **When output finishes (20 pass), say:**
+  > "Looking at the summary at the bottom of the WebStorm Terminal tool window, all 20 existing tests pass—5 in `auth.test.ts`, 7 in `channels.test.ts`, and 8 in `engine.test.ts`. Everything is green only because the existing suite never taps the same button twice."
 
-| Step | Where | Do | Say |
-|---|---|---|---|
-| 2.1 | Terminal | `npx tsx recording/tap-burst.ts --gap 2000 --out recording/logs/before-gap2000.txt` | "If this were only a race, putting 2 seconds between the taps would make it go away." |
-| 2.2 | Terminal | Result: **still 20/20 DUPLICATE**. | "It doesn't go away. The second tap arrives long after the first one finished, so this is a replay that nothing guards against. Turning concurrency down to 1 would fix nothing here." |
-| 2.3 | WebStorm | Open `runner.ts`. Breakpoint at **line 217** (`if (!graph.nodes.some(...` in `handleButton`) and in `setRun` (**line 33** in the original code). Run with Debug. In the Test chat, tap a button twice. | "Second tap: the run is loaded and the node exists, and that's all the code checks. Then setRun sets it back to running, and the branch executes again." |
-| 2.4 | DataGrip | Query C (run row) on that contact | "The run has already finished, or moved on to another node, and the second tap runs anyway." |
+### Step 1.3: Reproduce simultaneous double-taps (`--gap 0`)
+- **Where:** WebStorm bottom **Terminal** tool window (same command tab).
+- **Do:** Type `npx tsx recording/tap-burst.ts --gap 0 --out recording/logs/before-gap0.txt` and press Enter.
+- **Say:**
+  > "Still inside the bottom **Terminal** tool window in WebStorm, I am typing `npx tsx recording/tap-burst.ts --gap 0 --out recording/logs/before-gap0.txt` and pressing Enter. Passing `--gap 0` sends 20 contacts into the `Tap burst` flow and fires two identical `Send it` button taps per contact at the exact same millisecond onto the BullMQ queue, saving our before-fix log to `recording/logs/before-gap0.txt`."
+- **While waiting, say:**
+  > "While `recording/tap-burst.ts` runs in the Terminal pane, the script is triggering the `Want the guide?` menu for all 20 contacts, enqueuing 40 simultaneous button-tap jobs onto the `pingwell` BullMQ queue across our 8 worker slots, and waiting three seconds for the queue to drain before counting how many copies of `Here is the guide` each contact received."
+- **When output finishes (`20/20` DUPLICATE), say:**
+  > "Looking at the completed table in the WebStorm Terminal tool window, every pair from 1 through 20 shows `2` in the `copies` column and `DUPLICATE` in the `result` column, ending with `gap=0ms: 20/20 pairs did not produce exactly one copy of the branch`. Also notice the `payload sample` line at the very bottom: it is a four-part string `pw:<runId>:menu:go` at 47 bytes with no display counter."
 
-**Conclusion to say:** "It's both. A replay that nothing guards against, which the 2-second test proves, and a race under concurrency 8, which the simultaneous test shows. The fix has to stop repeats, and do it atomically so two simultaneous taps can't both get through."
+### Step 1.4: Test delayed double-taps (`--gap 2000`) — Race or replay?
+- **Where:** WebStorm bottom **Terminal** tool window (same command tab).
+- **Do:** Type `npx tsx recording/tap-burst.ts --gap 2000 --out recording/logs/before-gap2000.txt` and press Enter.
+- **Say:**
+  > "Now I want to determine whether this bug is only a concurrency race between simultaneous workers or also an unguarded replay. Still in the bottom **Terminal** tool window in WebStorm, I am typing `npx tsx recording/tap-burst.ts --gap 2000 --out recording/logs/before-gap2000.txt` and pressing Enter. Passing `--gap 2000` puts a full 2,000-millisecond gap between the first and second tap of each pair. If the bug were only a race, waiting two seconds between taps would make the duplicates disappear."
+- **While waiting (~5–6 seconds), say:**
+  > "While `recording/tap-burst.ts` runs with `--gap 2000` in the bottom WebStorm Terminal pane, the script has sent the first `Send it` tap for all 20 fresh contacts, is now waiting two full seconds so every first tap finishes and commits to Postgres, and then sends the second identical `Send it` tap before draining the queue."
+- **When output finishes (`20/20` DUPLICATE), say:**
+  > "Looking at the results table in the WebStorm Terminal tool window, all 20 pairs still show `2` copies and `DUPLICATE`, ending with `gap=2000ms: 20/20 pairs did not produce exactly one copy of the branch`. The duplicates did not go away even two seconds after the first tap finished—proving this is an unguarded replay that throttling worker concurrency to 1 could never fix."
 
-## 4. Phase 3: Choose the key
+### Step 1.5: Inspect `handleButton`, `setRun`, and worker concurrency in WebStorm
+- **Where:** WebStorm top editor tab bar → `runner.ts` (lines 211–226 and lines 33–41 in original code), then `server/src/worker.ts` (line 35).
+- **Do:**
+  1. Click the `runner.ts` tab (2nd tab from the left in the top editor tab bar).
+  2. Press ⌘L → type `211` → press Enter to read `handleButton` (lines 211–226).
+  3. Press ⌘L → type `33` → press Enter to read `setRun` (lines 33–41).
+  4. Press ⇧⌘O → type `worker.ts` → press Enter → press ⌘L → type `35` → press Enter to view `concurrency: 8`.
+- **Say:**
+  > "To see why the code allows the replay, I am moving my cursor up to the top editor tab bar in WebStorm and clicking the `runner.ts` tab, the second tab from the left. I am pressing Command-L, typing `211`, and pressing Enter to inspect `handleButton` across lines 211 through 226 of `server/src/engine/runner.ts`. Reading lines 212 through 217, `handleButton` parses the payload, loads the `flow_runs` row by `parsed.runId` and `contactId`, loads the graph, and checks only whether `parsed.nodeId` exists in `graph.nodes`. Nothing in `handleButton` checks whether that button tap was already acted on. Lines 224 and 225 simply call `setRun` with `status: 'running'` and call `execute` to run the branch again. Pressing Command-L, typing `33`, and pressing Enter shows `setRun` on lines 33 through 41 overwriting `node_id`, `status`, and the entire `context` JSON column on every update—which also tells us we cannot store tap claims inside `flow_runs.context` or `setRun` could wipe them out. Finally, I am pressing Shift-Command-O, typing `worker.ts`, pressing Enter, and jumping with Command-L to line 35 of `server/src/worker.ts` to confirm the BullMQ worker runs with `concurrency: 8`, which we must preserve."
 
-| Step | Where | Do | Say |
-|---|---|---|---|
-| 3.1 | DataGrip | Query B. The two taps of a pair have an **identical payload**. | "Within a pair, the payload is byte-for-byte the same. The payload alone can't tell a double tap from a genuine second tap." |
-| 3.2 | Explain | **Channel message id** (Telegram `callback_query.id`, Meta `mid`) | "Different for each real tap, so a double tap looks like two new taps. It only catches the platform redelivering one webhook. Ruled out." |
-| 3.3 | Explain | **Run status = waiting_button** | "Breaks older buttons: once the run has moved on, an old button would be silently dropped. The older-button test rules it out." |
-| 3.4 | Explain | **Bare payload** | "In a loop, every pass sends the same string, so the second pass would be blocked. The loop test rules it out." |
-| 3.5 | Explain | **Per-display number + node + button, scoped to the run** | "Kept. Each time buttons are shown they get a new number. A second tap on the same button is the same key; an older message or the next loop pass is a different key." |
+---
 
-Here you write the three tests first and run them on the bug. All three fail. See step 5.4 for the code.
+## 3. Stage 2 — Redis Insight (`LOOKUP`): Verify Race & Replay Timestamps
 
-## 5. Phase 4: Implement (type in this order)
+### Step 2.1: Inspect `bull:pingwell:*` job hashes from both runs
+- **Where:** macOS Dock → **Redis Insight** → top-left Browser key filter box (`bull:pingwell:*`) → **Refresh** circular-arrow icon → left key list → right hash fields table.
+- **Do:** Switch to Redis Insight from the dock, click the Refresh icon to the right of the `bull:pingwell:*` filter bar, inspect two paired `bull:pingwell:<id>` job hashes from the `--gap 0` run (comparing `data` and `processedOn`), then inspect two paired `bull:pingwell:<id>` job hashes from the `--gap 2000` run.
+- **Say:**
+  > "Now I am moving my cursor to the dock and clicking the **Redis Insight** icon to inspect the BullMQ job records in Redis and verify the timing of both runs. In the top-left key filter bar of the Redis Insight Browser view, `bull:pingwell:*` is entered, and I am clicking the **Refresh** circular-arrow button to the right of the filter box to load the completed jobs. In the left key list, I am clicking two adjacent `bull:pingwell:<id>` job hashes from our `--gap 0` run and looking at the right-hand fields table: `data` shows the exact same inbound `Send it` tap payload, and comparing `processedOn` across the pair shows both jobs were picked up within the same few milliseconds on two of our 8 worker slots—confirming the concurrency race. Now I am clicking two paired `bull:pingwell:<id>` hashes from our `--gap 2000` run in the left key list: `processedOn` on the second job is roughly 2,000 milliseconds after the first job's `finishedOn`, yet both still ran the branch—confirming the unguarded replay."
 
-> **Order matters.** Do `schema.sql` first. `runner.ts` will use the new columns, and `npm run dev` restarts on `.ts` changes but **doesn't watch `.sql`**. After editing `schema.sql`, stop and restart `npm run dev` once, so the migration on boot adds the columns.
+---
 
-### 5.1 `server/src/db/schema.sql`
-- **Go to:** original **line 105**, the blank space between `create table if not exists flow_runs (...)` (ends at line 105) and `create index if not exists flow_runs_waiting_idx` (line 106).
-- **Type:** the `alter table flow_runs add column if not exists buttons_shown ..., add column if not exists taps_claimed ...` block and its NARRATION comment. In the finished file it's at **lines 106–116**.
-- **Expected outcome:** after restarting `npm run dev`, DataGrip shows the two new columns on `flow_runs` (refresh the schema). Existing rows get `0` and `{}`.
-- **Why this exact spot:** the narration explains the deadlock that happens if it's placed after the index. I actually hit that deadlock while building the fix.
-- **Then:** restart `npm run dev` and move to `runner.ts`.
+## 4. Stage 3 — DataGrip (`LOOKUP`): Verify DB Evidence & Choose the Unique Key
 
-### 5.2 `server/src/engine/runner.ts`, top of the file
-- **Go to:** original **lines 11–19** (`buttonPayload` and `parseButtonPayload`).
-- **Change:** `buttonPayload` takes a fourth argument, `shown`, and appends `:${shown.toString(36)}`. `parseButtonPayload` reads the fifth part and returns `tapKey`. Finished file: **lines 11–34**.
-- **Expected outcome:** WebStorm shows a red error at the `buttonPayload(...)` call inside `execute` (around line 136), because it now needs 4 arguments. Leave it. That's the next stop.
-- **Then:** ⌘L → **136**.
+### Step 3.1: Confirm duplicate outgoing copies (Query A)
+- **Where:** macOS Dock → **DataGrip** → top SQL console editor pane → Query A (`-- A. Copies of the branch...`) → green **Execute** play button in the upper-left console toolbar → bottom **Services** results grid.
+- **Do:** Switch to DataGrip from the dock, click inside Query A at the top of the SQL console pane, and click the green Execute button (or press ⌘Enter).
+- **Say:**
+  > "Next I am moving my cursor to the dock and clicking the **DataGrip** icon so I can inspect the Postgres tables directly. Inside the top SQL console pane of DataGrip, I am clicking inside Query A—which selects `c.external_id` and counts outgoing `messages` where `m.text = 'Here is the guide'` for the latest 20 `burst-%` contacts—and clicking the green **Execute** play button in the upper-left console toolbar. Looking down at the **Services** result grid in the bottom half of DataGrip, every `burst-` row shows `2` in the `copies` column, confirming in Postgres that two copies of the branch were delivered for every contact."
 
-### 5.3 `server/src/engine/runner.ts`, the message step in `execute`
-- **Go to:** original **line 132** (`const buttons = ...` inside `case 'message'`).
-- **Type:** the `let shown = 0; if (buttons.length) { update flow_runs set buttons_shown = buttons_shown + 1 ... returning buttons_shown }` block, and pass `shown` into `buttonPayload`. Finished file: **lines 147–163**.
-- **Expected outcome:** the red error is gone. A message with buttons now sends payloads ending in `:1`, `:2`, … per run.
-- **Then:** ⌘L → **217** (`handleButton`).
+### Step 3.2: Confirm identical incoming payloads (Query B)
+- **Where:** DataGrip → top SQL console pane → Query B (`-- B. The two taps of each pair...`) → green **Execute** button → bottom **Services** results grid.
+- **Do:** Click inside Query B in the middle of the SQL console pane and click the green Execute button.
+- **Say:**
+  > "Now I am clicking inside Query B in the middle of the DataGrip SQL console pane—which selects `c.external_id`, `m.created_at`, and `m.payload->>'payload'` for incoming button-tap messages—and clicking the green **Execute** button in the console toolbar. Looking at the **Services** result table in the bottom half of DataGrip, both taps of every `burst-` contact carry the exact same four-part string `pw:<runId>:menu:go` byte for byte."
 
-### 5.4 `server/src/engine/runner.ts`, `handleButton`: the actual fix
-- **Go to:** original **line 217**, after `if (!graph.nodes.some((n) => n.id === parsed.nodeId)) return false;` and before `// Tapping an old button supersedes any other active run.`
-- **Type:** the claim: `update flow_runs set taps_claimed = array_append(taps_claimed, $3) where id = $1 and contact_id = $2 and not ($3 = any(taps_claimed)) returning id`, then `if (!claimed) return true;`. Finished file: **lines 245–262**.
-- **Expected outcome:** the first copy of a tap runs the branch. Every repeat, simultaneous or later, is saved in the inbox but doesn't run anything.
-- **Then:** move to the tests.
+### Step 3.3: Inspect `flow_runs` rows (Query C) and decide the unique tap key
+- **Where:** DataGrip → top SQL console pane → Query C (`-- C. The run row...`) → green **Execute** button → bottom **Services** results grid.
+- **Do:** Click inside Query C at the bottom of the SQL console pane, click the green Execute button, and read the `status` column while walking through the four uniqueness-key candidates.
+- **Say:**
+  > "Finally in DataGrip, I am clicking inside Query C at the bottom of the SQL console pane—which selects `r.id`, `r.node_id`, `r.status`, and `r.updated_at` from `flow_runs` for the latest 20 `burst-` contacts—and clicking the green **Execute** button. Looking at the **Services** grid at the bottom of DataGrip, every row reaches `status = 'done'` with nothing on `flow_runs` recording which taps were already used.
+  >
+  > So the evidence from WebStorm, Redis Insight, and DataGrip proves this bug is **both** an unguarded replay and a concurrency race. Now let's choose the key that makes a tap unique:
+  > 1. **Channel message ID** (Telegram `callback_query.id`, Meta `mid`) is **ruled out**: every real user tap gets a brand-new platform message ID, so it only catches webhook redeliveries, not double-taps.
+  > 2. **`flow_runs.status = 'waiting_button'`** is **ruled out**: once a flow advances from Menu A to Menu B, tapping an older button on Menu A would be silently dropped, breaking the older-button requirement.
+  > 3. **Bare four-part payload `pw:run:node:button`** is **ruled out**: in a looping menu, pass 1 and pass 2 of the same run produce the identical four-part string, so pass 2 would be wrongly blocked.
+  > 4. **Per-display number + node + button, scoped to the run** is the key I am **keeping**. Incrementing a `buttons_shown` counter on `flow_runs` each time buttons are sent and appending it in base 36 gives each display its own payload while staying within Telegram's 64-byte limit. Inside a run row, `nodeId:buttonId:displayNumber` blocks duplicate taps, lets older buttons resume once, and lets every pass of a looping menu work once."
 
-### 5.5 `server/test/channels.test.ts`
-- **Go to:** **line 106**, the test `Button payloads fit Telegram's 64-byte callback limit`.
-- **Change:** call `buttonPayload(..., 36 ** 6 - 1)` and add the two `tapKey` assertions with their narration. Finished file: **lines 106–117**.
-- **Expected outcome:** the worst-case payload is exactly **64 bytes**, and old 4-part payloads still parse.
+---
 
-### 5.6 `server/test/engine.test.ts`
-- **Go to:** **line 12**: change the import to `import { enqueue, queue } from '../src/queue.js';`
-- **Then:** go to the **end of the file** (original **line 226**) and add the helpers and three tests. Finished file: **lines 228–378**.
-  - helpers `inbound`, `botMessages`, `settle`, `count`, `buttonsOf`: **lines 234–257**
-  - test 1, 20 simultaneous pairs + a repeat 2 s later: **line 259**
-  - test 2, older button: **line 295**
-  - test 3, looping button: **line 340**
-- **Why at the end:** the existing test at line 218 counts test-chat contacts, and these tests create extra ones.
-- **Expected outcome:** on the original code (before 5.1–5.4) these three **fail**:
-  - test 1: `simultaneous pair sent the branch twice: expected 1, actual 2`
-  - test 2: `older button replayed: expected 1, actual 2`
-  - test 3: `each pass of the loop needs its own payload` (both passes produced the identical `pw:...:menu:more`)
+## 5. Stage 4 — WebStorm (`CREATE`): Write the Three Failing Tests First
 
-  After the fix, all three **pass**.
+### Step 4.1: Add helpers and three new tests in `server/test/engine.test.ts`
+- **Where:** macOS Dock → **WebStorm** → top editor tab bar → click **`engine.test.ts`** (4th tab from the left) → line 12, then end of file at line 226.
+- **Do:**
+  1. Press ⌘L → type `12` → press Enter. Update `import { queue } from '../src/queue.js';` to `import { enqueue, queue } from '../src/queue.js';`.
+  2. Press ⌘L → type `226` → press Enter (bottom of `server/test/engine.test.ts`, right below `test('test-chat contacts stay out of stats and the contact list', ...)`).
+  3. Type the five helpers (`inbound`, `botMessages`, `settle`, `count`, `buttonsOf`) and the three new tests (finished file with narration comments: lines 228–394; helpers lines 237–259, test 1 line 261, test 2 line 302, test 3 line 351), then press ⌘S.
+- **Say while clicking and typing:**
+  > "Now I am switching back to **WebStorm** from the dock to create our three failing tests first so we prove they fail on the current buggy code before implementing the fix. I am clicking the `engine.test.ts` tab—the fourth tab from the left in the top editor tab bar—pressing Command-L, typing `12`, and pressing Enter. On line 12 of `server/test/engine.test.ts`, I am changing `import { queue } from '../src/queue.js';` to `import { enqueue, queue } from '../src/queue.js';` so the new tests can enqueue inbound button taps directly onto the BullMQ `pingwell` queue just like real webhooks do.
+  >
+  > Next I am pressing Command-L, typing `226`, and pressing Enter to move to the very bottom of `server/test/engine.test.ts`, right below the closing brace of the `test-chat contacts stay out of stats` test. I am placing the new tests at the end of the file because the test at line 218 asserts the exact count of sandbox contacts, and these tests create extra contacts. First I am typing five helper functions: `inbound` to enqueue a sandbox message on BullMQ, `botMessages` to query outgoing messages for one `externalId` from Postgres, `settle` to wait for a condition plus an 800-millisecond buffer so any duplicate has time to arrive, `count` to count matching replies, and `buttonsOf` to map button labels to payloads.
+  >
+  > Below the helpers in `server/test/engine.test.ts`, I am typing the first new test: `'a tapped button sends its branch once: 20 simultaneous pairs, then a repeat 2 s later'`. It triggers a `Burst` flow for 20 unique contacts, fires 40 simultaneous `Send it` taps via `Promise.all(ids.flatMap(...))` across the 8 worker slots to test the race, asserts every contact gets exactly 1 copy of `'Here is the guide'`, then executes `await sleep(2000)`, fires the exact same `Send it` payload again to test the unguarded replay, and asserts every contact still has 1 copy.
+  >
+  > Next I am typing the second new test: `'an older button still resumes its branch, once'`. After tapping `Next` on `Menu A` moves the run to `Menu B`, it taps the older `Other` button on `Menu A` and verifies `'You picked Other'` arrives once—ruling out a `status = waiting_button` guard—then re-taps `menuA.Other` and `menuA.Next` and asserts `'You picked Other'` and `'Menu B'` each stay at count `1`.
+  >
+  > Finally at the bottom of `server/test/engine.test.ts`, I am typing the third new test: `'a looping button works on every pass, and each pass only once'`. In a `Loop` flow where `More` sends `'Here is a tip'` and loops back to `'Another tip?'`, it captures `pass1` and `pass2`, asserts `assert.notEqual(pass2, pass1)` because every pass needs its own display number, taps `pass2` to get the second tip, and re-taps `pass1` to verify the count stays at `2`. Now I am pressing Command-S to save `server/test/engine.test.ts`."
 
-> **Suggested on-camera order** (matches your phases): write 5.6 right after Phase 3 and run it on the bug to show 3 red tests, then do 5.1 → 5.2 → 5.3 → 5.4 → 5.5, then run everything green.
+### Step 4.2: Run `npm test` to confirm all three new tests fail on the buggy code
+- **Where:** WebStorm bottom **Terminal** tool window (command tab).
+- **Do:** Click inside the bottom WebStorm Terminal tool window, type `npm test`, and press Enter.
+- **Say:**
+  > "I am clicking down into the second tab of the bottom **Terminal** tool window in WebStorm, typing `npm test`, and pressing Enter to prove all three new tests fail on the unfixed code."
+- **While waiting, say:**
+  > "While `npm test` runs in the bottom WebStorm Terminal pane, Node is running all 20 original tests plus our 3 new button-tap tests against Postgres, Redis, and the BullMQ worker."
+- **When output finishes (20 pass, 3 fail), say:**
+  > "Looking at the red failure output in the WebStorm Terminal tool window, all 20 existing tests still pass and all 3 of our new tests failed exactly as predicted: test 1 failed with `simultaneous pair sent the branch twice` expecting 1 and getting 2; test 2 failed with `older button replayed` expecting 1 and getting 2; and test 3 failed with `each pass of the loop needs its own payload` because both passes produced the identical four-part payload. Now we are ready to implement the fix."
 
-## 6. DataGrip queries
+---
+
+## 6. Stage 5 — WebStorm (`MODIFY`): Implement the Fix & Record Final Measurements
+
+> **Order matters.** Edit `server/src/db/schema.sql` first and restart `npm run dev` right after saving it, because `tsx watch` restarts on `.ts` changes but **does not watch `.sql` files**.
+
+### Step 5.1: `server/src/db/schema.sql` — Add `buttons_shown` and `taps_claimed`
+- **Where:** WebStorm top editor tab bar → click **`schema.sql`** (1st tab on the left) → press ⌘L → type `105` → press Enter (end of `create table if not exists flow_runs`, right above `create index if not exists flow_runs_waiting_idx` on original line 106).
+- **Do:** Click at the end of line 105 (`);`), press Enter, type the `alter table flow_runs` block (finished file with narration comment: lines 106–120), press ⌘S, then restart `npm run dev` in the first bottom Terminal tab.
+  ```sql
+  -- Button taps: one branch per tap.
+  alter table flow_runs
+    add column if not exists buttons_shown int not null default 0,
+    add column if not exists taps_claimed text[] not null default '{}';
+  ```
+- **Say while clicking, typing, and restarting:**
+  > "I am moving my cursor up to the top editor tab bar in WebStorm and clicking the `schema.sql` tab, the first tab on the left, because Postgres needs the new columns before `runner.ts` queries them. I am pressing Command-L, typing `105`, and pressing Enter to land on the closing parenthesis and semicolon of `create table if not exists flow_runs` on line 105, directly above `create index if not exists flow_runs_waiting_idx` on line 106. Clicking at the end of line 105 and pressing Enter, I am typing `-- Button taps: one branch per tap.`, followed by `alter table flow_runs`, `add column if not exists buttons_shown int not null default 0,`, and `add column if not exists taps_claimed text[] not null default '{}';`. Both columns are added idempotently because `schema.sql` runs on every boot: `buttons_shown` counts button displays per run and `taps_claimed` records every claimed tap key directly on the `flow_runs` row. Placement above line 106 is critical: `schema.sql` runs as a single transaction and `create index` acquires a `SHARE` lock on `flow_runs`, so placing `alter table` below the index could deadlock two concurrently booting processes; putting `alter table` first lets a second process wait cleanly. Now I am pressing Command-S to save `server/src/db/schema.sql`, clicking down into the first **Terminal** tab where `npm run dev` is running, pressing Control-C to stop it, and typing `npm run dev` and pressing Enter so the boot migration applies both columns."
+- **While waiting for boot, say:**
+  > "While `npm run dev` starts back up in the first Terminal tab, `migrate()` in `server/src/db/index.ts` is executing `schema.sql` against Postgres to add `buttons_shown` and `taps_claimed` to `flow_runs`."
+
+### Step 5.2: `server/src/engine/runner.ts` (top) — Add display number to payload and `tapKey` to parser
+- **Where:** WebStorm top editor tab bar → click **`runner.ts`** (2nd tab from the left) → press ⌘L → type `11` → press Enter (original lines 11–19).
+- **Do:** Update `buttonPayload` and `parseButtonPayload` (finished file with narration comments: lines 11–38):
+  ```ts
+  export const buttonPayload = (runId: string, nodeId: string, buttonId: string, shown: number) =>
+    `pw:${runId}:${nodeId}:${buttonId}:${shown.toString(36)}`;
+
+  export function parseButtonPayload(p: string | undefined) {
+    if (!p?.startsWith('pw:')) return null;
+    const [, runId, nodeId, buttonId, shown] = p.split(':');
+    if (!runId || !nodeId || !buttonId) return null;
+    const tapKey = shown ? `${nodeId}:${buttonId}:${shown}` : `${nodeId}:${buttonId}`;
+    return { runId, nodeId, buttonId, tapKey };
+  }
+  ```
+- **Say while clicking and typing:**
+  > "Now that `npm run dev` is back up, I am moving my cursor up to the top editor tab bar in WebStorm, clicking the `runner.ts` tab—second from the left—pressing Command-L, typing `11`, and pressing Enter to jump to `buttonPayload` at line 12 of `server/src/engine/runner.ts`. Inside `buttonPayload`, I am adding a fourth parameter `, shown: number` and appending `:${shown.toString(36)}` to the returned template string so every display of a button set gets its own unique fifth segment. Encoding `shown` in base 36 keeps the payload compact: builder-style IDs put the first four segments at 57 bytes and Telegram truncates `callback_data` at 64 bytes, leaving 7 bytes for the colon and up to six base-36 digits—more than two billion displays per run.
+  >
+  > Moving down to `parseButtonPayload` on line 16 of `server/src/engine/runner.ts`, I am adding `, shown` to the `p.split(':')` destructuring, then adding `const tapKey = shown ? \`\${nodeId}:\${buttonId}:\${shown}\` : \`\${nodeId}:\${buttonId}\`;` and returning `{ runId, nodeId, buttonId, tapKey }`. Because `runId` already picks the `flow_runs` row, `nodeId:buttonId:shown` uniquely identifies one button on one display, while the fallback ternary keeps legacy four-part payloads already in customer chats working once too. Notice the red error marker in the right scrollbar—that is TypeScript flagging the `buttonPayload` call inside `execute`, which is our next edit."
+
+### Step 5.3: `server/src/engine/runner.ts` (`execute`, `case 'message'`) — Atomically increment `buttons_shown`
+- **Where:** WebStorm `runner.ts` → press ⌘L → type `132` (or click the red error marker in the right scrollbar) → inside `case 'message'`.
+- **Do:** Right below `const buttons = ...`, add the atomic counter update and pass `shown` into `buttonPayload(run.id, node!.id, b.id, shown)` (finished file with narration comments: lines 150–171):
+  ```ts
+        let shown = 0;
+        if (buttons.length) {
+          const [counted] = await q<{ buttons_shown: number }>(
+            'update flow_runs set buttons_shown = buttons_shown + 1 where id = $1 returning buttons_shown',
+            [run.id],
+          );
+          shown = counted.buttons_shown;
+        }
+  ```
+  and on the `buttons.map` line:
+  ```ts
+          buttons: buttons.map((b) => ({ label: b.label, payload: buttonPayload(run.id, node!.id, b.id, shown) })),
+  ```
+- **Say while clicking and typing:**
+  > "Now I am pressing Command-L inside `server/src/engine/runner.ts` and typing `132` to jump to `case 'message'` inside `execute`. Clicking at the end of `const buttons = (node.data.buttons ?? []).filter((b) => b.label?.trim());` and pressing Enter, I am typing `let shown = 0;`, `if (buttons.length) {`, `const [counted] = await q<{ buttons_shown: number }>('update flow_runs set buttons_shown = buttons_shown + 1 where id = $1 returning buttons_shown', [run.id]);`, and `shown = counted.buttons_shown; }`. One atomic `UPDATE ... RETURNING` increments and reads `buttons_shown` in a single Postgres operation so two concurrent jobs on the same run can never receive the same display number, while plain messages without buttons skip it. Moving down four lines to `buttons: buttons.map(...)` inside `await send(...)`, I am adding `, shown` as the fourth argument to `buttonPayload`, which clears the red TypeScript error."
+
+### Step 5.4: `server/src/engine/runner.ts` (`handleButton`) — Atomically claim each tap
+- **Where:** WebStorm `runner.ts` → scroll to `handleButton`, right below `if (!graph.nodes.some((n) => n.id === parsed.nodeId)) return false;` and right above `// Tapping an old button supersedes any other active run.` (original line 217; finished file with narration comments: lines 253–276).
+- **Do:** Insert the conditional `UPDATE ... RETURNING` claim and `if (!claimed) return true;`, then press ⌘S:
+  ```ts
+  // Claim this tap before acting on it: the first copy of a tap runs the branch, every repeat is dropped.
+  const claimed = await one(
+    `update flow_runs set taps_claimed = array_append(taps_claimed, $3)
+     where id = $1 and contact_id = $2 and not ($3 = any(taps_claimed))
+     returning id`,
+    [run.id, contactId, parsed.tapKey],
+  );
+  if (!claimed) return true;
+  ```
+- **Say while clicking and typing:**
+  > "Now I am scrolling down to `handleButton` in `server/src/engine/runner.ts`, clicking at the end of `if (!graph.nodes.some((n) => n.id === parsed.nodeId)) return false;` right above `// Tapping an old button supersedes any other active run.`, and pressing Enter to type the core fix. First I am typing `// Claim this tap before acting on it: the first copy of a tap runs the branch, every repeat is dropped.`, followed by `const claimed = await one(` with `` `update flow_runs set taps_claimed = array_append(taps_claimed, $3) where id = $1 and contact_id = $2 and not ($3 = any(taps_claimed)) returning id` `` and parameters `[run.id, contactId, parsed.tapKey]`. Because Postgres acquires a row lock during the update, if two workers arrive at the exact same millisecond, the second worker waits for the first commit, re-checks `not ($3 = any(taps_claimed))` against the committed row, finds `parsed.tapKey` already present, and updates zero rows—returning `null` without holding any lock across Telegram or Meta network calls. And a repeat tap two seconds later also returns `null`.
+  >
+  > On the next line inside `handleButton`, I am typing `if (!claimed) return true;` and pressing Command-S to save `server/src/engine/runner.ts`. Returning `true` instead of `false` tells `handleInboundMessage` the tap was handled; returning `false` would let the button's label text fall through to Input steps and keyword triggers and potentially fire another flow."
+
+### Step 5.5: `server/test/channels.test.ts` — Update 64-byte worst-case & legacy 4-part test
+- **Where:** WebStorm top editor tab bar → click **`channels.test.ts`** (3rd tab from the left) → press ⌘L → type `106` → press Enter (finished file with narration comments: lines 106–122).
+- **Do:** Update line 107 to pass `36 ** 6 - 1` and add the two `tapKey` assertions, then press ⌘S:
+  ```ts
+  const p = buttonPayload(crypto.randomUUID(), 'n_abc123', 'b_xyz789', 36 ** 6 - 1);
+  assert.ok(Buffer.byteLength(p) <= 64, `${p.length} bytes`);
+  assert.deepEqual(parseButtonPayload(p)?.nodeId, 'n_abc123');
+  assert.equal(parseButtonPayload(p)?.tapKey, 'n_abc123:b_xyz789:zzzzzz');
+  assert.equal(parseButtonPayload('pw:r:n:b')?.tapKey, 'n:b');
+  assert.equal(parseButtonPayload('GET_STARTED'), null);
+  ```
+- **Say while clicking and typing:**
+  > "Now I am moving my cursor up to the top editor tab bar in WebStorm, clicking the `channels.test.ts` tab—third from the left—pressing Command-L, typing `106`, and pressing Enter to jump to `Button payloads fit Telegram's 64-byte callback limit`. On line 107, I am adding `, 36 ** 6 - 1` as the fourth argument to `buttonPayload`—the largest six-digit base-36 number `'zzzzzz'`, which hits exactly 64 bytes so Telegram can never truncate the display counter. Below line 109, I am adding `assert.equal(parseButtonPayload(p)?.tapKey, 'n_abc123:b_xyz789:zzzzzz');` and `assert.equal(parseButtonPayload('pw:r:n:b')?.tapKey, 'n:b');` to prove legacy four-part payloads still parse and claim cleanly. I am pressing Command-S to save `server/test/channels.test.ts`."
+
+### Step 5.6: Run post-fix `tap-burst.ts` measurements (`--gap 0` & `--gap 2000`) and save `recording/ROOT-CAUSE.md`
+- **Where:** WebStorm bottom **Terminal** tool window (command tab), then open `recording/ROOT-CAUSE.md` via ⇧⌘O.
+- **Do:**
+  1. Run `npx tsx recording/tap-burst.ts --gap 0 --out recording/logs/after-gap0.txt` → confirm `0/20`, every pair `copies 1  ok`, payload ending in `:1` (49 bytes).
+  2. Run `npx tsx recording/tap-burst.ts --gap 2000 --out recording/logs/after-gap2000.txt` → confirm `0/20`, every pair `copies 1  ok`.
+  3. Press ⇧⌘O → type `ROOT-CAUSE.md` → press Enter → verify/update lines 8–15 with your recorded numbers (`20/20`, `20/20` before; `0/20`, `0/20` after) and press ⌘S.
+- **Say (gap 0):**
+  > "Now that all four code files are saved and `tsx watch` has reloaded `runner.ts`, I am clicking down into the second tab of the bottom **Terminal** tool window in WebStorm, typing `npx tsx recording/tap-burst.ts --gap 0 --out recording/logs/after-gap0.txt`, and pressing Enter to measure the simultaneous burst against our fix."
+- **While waiting, say:**
+  > "While `recording/tap-burst.ts` runs at `--gap 0`, 20 contacts are firing 40 simultaneous button taps across the 8 worker slots, where our conditional `UPDATE ... RETURNING` on `taps_claimed` should allow exactly one tap per pair to win."
+- **When output finishes (`0/20`), say:**
+  > "Looking at the results table in the WebStorm Terminal tool window, every pair from 1 through 20 now shows `1` in the `copies` column and `ok` in the `result` column, with `gap=0ms: 0/20 pairs did not produce exactly one copy of the branch`, and the `payload sample` line at the bottom now shows the `:1` base-36 display counter at 49 bytes."
+- **Say (gap 2000):**
+  > "Still in the bottom **Terminal** tool window in WebStorm, I am now typing `npx tsx recording/tap-burst.ts --gap 2000 --out recording/logs/after-gap2000.txt` and pressing Enter to verify the 2-second delayed replay case."
+- **While waiting (~5–6 seconds), say:**
+  > "While `recording/tap-burst.ts` waits two seconds between taps and drains the queue, every second tap should hit `handleButton`, see `menu:go:1` already inside `taps_claimed`, return `true`, and send zero duplicate copies."
+- **When output finishes (`0/20`), say:**
+  > "Looking at the completed gap-2000 table in the WebStorm Terminal tool window, all 20 pairs show `1` copy and `ok`, ending with `gap=2000ms: 0/20 pairs did not produce exactly one copy of the branch`. Both the race and the replay are resolved."
+- **Say (updating and saving `recording/ROOT-CAUSE.md`):**
+  > "Now I am pressing Shift-Command-O in WebStorm, typing `ROOT-CAUSE.md`, and pressing Enter to open `recording/ROOT-CAUSE.md` in the main editor pane. Reviewing lines 8 through 15 of `recording/ROOT-CAUSE.md`, I am confirming the measured table matches our four saved logs—20 out of 20 duplicated before the fix at 0 ms and 2000 ms, and 0 out of 20 after the fix at both gaps—and checking the root-cause analysis, key comparison table, deploy migration note, and out-of-scope follow-ups across lines 17 through 54. I am pressing Command-S to save `recording/ROOT-CAUSE.md`."
+
+---
+
+## 7. Stage 6 — WebStorm (`LOOKUP`): Final Verification & Handoff Check
+
+### Step 6.1: Run full test suite (`npm test`) and typecheck (`npm run typecheck`)
+- **Where:** WebStorm bottom **Terminal** tool window (command tab).
+- **Do:** Run `npm test` (confirm 23 pass, 0 fail), then run `npm run typecheck` (confirm clean exit).
+- **Say (`npm test`):**
+  > "Now I am running our final verification pass inside **WebStorm**. Clicking into the second tab of the bottom **Terminal** tool window, I am typing `npm test` and pressing Enter to verify all 23 tests pass."
+- **While waiting, say:**
+  > "While `npm test` runs in the bottom WebStorm Terminal pane, Node is executing `auth.test.ts`, our updated 64-byte payload test in `channels.test.ts`, and all 11 end-to-end tests in `engine.test.ts`—including the 20 simultaneous pairs, the 2-second repeat, older-button resumption, and the looping menu."
+- **When output finishes (`23 pass, 0 fail`), say:**
+  > "Looking at the summary at the bottom of the WebStorm Terminal tool window, all 23 tests pass with 0 failures—the 20 original tests plus all 3 new tests that failed before the fix. Next I am typing `npm run typecheck` at the Terminal prompt and pressing Enter to run `tsc --noEmit` across both the `server` and `web` workspaces."
+- **When `npm run typecheck` exits cleanly, say:**
+  > "`npm run typecheck` finished cleanly with zero TypeScript errors across both workspaces."
+
+### Step 6.2: Confirm `concurrency: 8` and display `recording/ROOT-CAUSE.md`
+- **Where:** WebStorm → `server/src/worker.ts` (line 35), then click the `ROOT-CAUSE.md` tab in the top editor tab bar so your final output is cleanly displayed on screen for the epilogue.
+- **Do:** Click the `worker.ts` tab (or ⇧⌘O → `worker.ts` → ⌘L → `35`) to confirm `concurrency: 8` is untouched, then click the `ROOT-CAUSE.md` tab in the top editor tab bar (close/minimize the bottom Terminal pane if you want a clean full view of `ROOT-CAUSE.md`).
+- **Say:**
+  > "Next I am clicking the `worker.ts` tab in the top editor tab bar of WebStorm and checking line 35 of `server/src/worker.ts` to confirm `concurrency: 8` remained completely untouched. Now I am clicking the `ROOT-CAUSE.md` tab in the top editor tab bar so our finalized root-cause note is open on screen as I wrap up with my closing reflection."
+
+---
+
+## 8. DataGrip queries (used in Stage 3)
+
+Keep these three queries ready in your DataGrip SQL console tab before pressing record:
 
 ```sql
 -- A. Copies of the branch per tap-burst contact (latest run first)
@@ -155,63 +349,45 @@ where m.direction = 'in' and m.payload ? 'payload' and c.external_id like 'burst
 order by c.external_id desc, m.created_at
 limit 40;
 
--- C. The run row: after the fix, look at buttons_shown and taps_claimed
-select r.id, r.node_id, r.status, r.buttons_shown, r.taps_claimed, r.updated_at
+-- C. The run row before the fix: finishes as 'done' with no tap-claim tracking
+select r.id, r.node_id, r.status, r.updated_at
 from flow_runs r join contacts c on c.id = r.contact_id
 where c.external_id like 'burst-%'
 order by r.created_at desc
 limit 20;
 ```
-(Before 5.1, query C fails on the two new columns. Remove them from the query for Phase 2.)
-
-## 7. Redis Insight
-
-- Filter keys by `bull:pingwell:*`. The queue is named `pingwell` (`server/src/queue.ts`).
-- `bull:pingwell:completed` is a sorted set of finished job ids. The last 1000 are kept.
-- Open a job hash `bull:pingwell:<id>`: `data` shows the tap (`payload`), and `processedOn`/`finishedOn` show when it ran. Two jobs from one pair with nearly identical `processedOn` show the race. In the gap-2000 run they're 2 s apart and still both send, which shows the replay.
-
-## 8. Phase 5: Verify and hand over
-
-| Step | Do | Expected |
-|---|---|---|
-| 8.1 | `npx tsx recording/tap-burst.ts --gap 0 --out recording/logs/after-gap0.txt` | **0/20** pairs wrong, every pair `copies 1  ok` |
-| 8.2 | `npx tsx recording/tap-burst.ts --gap 2000 --out recording/logs/after-gap2000.txt` | **0/20** |
-| 8.3 | DataGrip query C | `buttons_shown = 1`, `taps_claimed = {menu:go:1}`: one claim per run, the duplicate rejected |
-| 8.4 | `npm test` | **23 pass, 0 fail** (20 existing + 3 new). Concurrency still 8. |
-| 8.5 | `npm run typecheck` | clean |
-| 8.6 | Edit `recording/ROOT-CAUSE.md` with your numbers. | Final output 2 |
-
-My measured reference runs are in `recording/logs/reference-*.txt`: before 20/20 and 20/20, after 0/20 and 0/20.
 
 ---
 
-## 9. Judgment calls and how they came out
+## 9. After recording
 
-1. **Serialize per contact, or mark each tap as used?** Mark each tap. The gap-2000 run is still 20/20 duplicates, and serializing can't fix that. Concurrency stays at 8.
-2. **What makes a tap unique?** Run id (which row) + node + button + display number. The message id, run status and bare payload were each ruled out by a specific case (section 4).
-   - Scope: only an **identical repeat** is blocked. Tapping a *different* button on the same message still works as it did before. That keeps the fix to this bug.
-3. **Where to claim it?** A conditional `UPDATE ... RETURNING` on a dedicated `taps_claimed` column.
-   - Not `flow_runs.context`: `setRun` rewrites the whole `context` each time, so a claim stored there would be lost.
-   - Not Redis `SET NX`: it would live outside the run row and need a TTL policy.
-   - Not `SELECT ... FOR UPDATE`: it would need a lock held while `execute` sends to Telegram or Meta.
-4. **Payload format.** The display number goes in the payload, in base 36: 57 + 7 = 64 bytes at the worst case. Old 4-part payloads already in chats still work, and are claimed best-effort with the key node + button. *This depended on call 2.*
-
-## 10. After recording
-
-- Bring your work and mine into agreement: `git diff` against `recording/fix.patch`.
-- Remove the narration comments before shipping. Search for `NARRATION` (⇧⌘F) across the four files and delete those comment blocks. The short non-narration comments (for example "Claim this tap before acting on it") are meant to stay.
+- Verify your final diff matches `recording/fix.patch`: run `git diff -- server/src server/test` against `recording/fix.patch`.
+- Remove the narration comments before shipping: press ⇧⌘F in WebStorm, search for `NARRATION` across the four files (`schema.sql`, `runner.ts`, `channels.test.ts`, `engine.test.ts`), and delete those `NARRATION:` comment blocks. Keep the short non-narration code comments (such as `// Claim this tap before acting on it...`).
 - Package `Deliverables.zip` as your form describes.
 
 ---
 
-## 11. Epilogue (closing narration)
+## 10. Epilogue (closing reflection — 1 to 3 minutes, strictly under 4 minutes)
 
-> "To recap: a contact tapping a button twice got the branch twice, every single time. 20 out of 20 pairs at the same moment, and still 20 out of 20 with two seconds between the taps. That second number was the turning point. It showed this wasn't only a concurrency race: nothing in `handleButton` ever asked whether a tap had already been used. The 8 workers only made it worse.
+### Before you start speaking the epilogue
+1. **Finish and save every final output first** (`schema.sql`, `runner.ts`, `channels.test.ts`, `engine.test.ts`, the four logs in `recording/logs/`, and `recording/ROOT-CAUSE.md`).
+2. **Display your final output on screen:** keep `recording/ROOT-CAUSE.md` open cleanly on screen (mouse activity is optional—you may gently scroll through `recording/ROOT-CAUSE.md` as a teaching aid while reflecting).
+3. **Do NOT open `recording/BUG-REPORT.md` or any task description / goal document** during the epilogue.
+4. **Aim for 1 to 3 minutes** (never over 4 minutes). The script below is ~385 words (~2.5 to 3 minutes at a calm, natural pace) and focuses on reflection, expertise, challenges, trade-offs, and takeaways rather than replaying steps.
+5. **Do NOT bring up the Task Recorder before or during the epilogue.** Only open the Task Recorder to stop recording *after* you have finished speaking the last sentence.
+
+### Spoken epilogue script
+
+> "Now that the fix, the tests, the logs, and `recording/ROOT-CAUSE.md` are all saved, I want to reflect on the outcome and the decisions behind it.
 >
-> The hard part was deciding what makes a tap unique. The platform message id differs for every tap, so it can't catch a double tap. Guarding on 'waiting for a button' would have broken older buttons. The bare payload would have broken looping menus, because every pass sent the same string. What works is a number for each time buttons are shown, carried in the payload and still under Telegram's 64-byte limit, combined with the node and the button.
+> Against every requirement of the goal, the outcome is verified: `tap-burst.ts` dropped from 20 out of 20 duplicated pairs down to 0 out of 20 at both 0 milliseconds and 2,000 milliseconds; all 23 tests pass, including three new tests that failed on the buggy code covering simultaneous bursts plus a 2-second repeat, older buttons resuming once, and looping menus working on every pass; Telegram's 64-byte payload ceiling and legacy four-part payloads are covered; `npm run typecheck` is clean; and `server/src/worker.ts` keeps `concurrency: 8`.
 >
-> The claim is a single conditional UPDATE in Postgres. Two workers can arrive at the same moment and exactly one wins, and no lock is ever held while we talk to Telegram or Meta. Worker concurrency is still 8.
+> My approach was to diagnose before coding. The 2-second gap test was the turning point: still seeing 20 out of 20 duplicates proved this was primarily an unguarded replay, amplified by the 8-slot worker race. From there, the key expert choices were scoping uniqueness to `run + node + button + base-36 display number`—since message IDs, `waiting_button` status, and bare payloads each broke a real rule—and claiming taps with one atomic Postgres `UPDATE ... RETURNING` on a dedicated `taps_claimed` column rather than `flow_runs.context`, Redis `SET NX`, or `SELECT ... FOR UPDATE`, so no lock is ever held across Telegram or Meta network calls.
 >
-> After the fix it's 0 out of 20 at both gaps. Three new tests fail on the old code and pass now: simultaneous pairs plus a late repeat, an older button that still resumes exactly once, and a loop that works on every pass. All 20 original tests still pass.
+> Three real challenges shaped the fix: placing `alter table flow_runs` above `create index` in `schema.sql` to avoid a concurrent-boot deadlock; fitting the display number inside Telegram's 64-byte limit via base 36 while staying compatible with legacy four-part payloads; and returning `true` instead of `false` on duplicates in `handleButton` so button labels never fall through to keyword triggers.
 >
-> What I deliberately left alone, for the next tasks: deduplicating webhook redeliveries by message id, the same claim-once rule for free-text answers on Ask steps, and `handleButton` not cancelling a competing run that's mid-`running`. Each of those is its own change with its own tests."
+> The result is minimal and solid, with honest trade-offs: claiming before sending means a mid-branch network failure will not re-send on BullMQ retry (safer than double-sending, weaker on partial recovery), `taps_claimed` grows on endless loops, and separate workers require the migration first. Webhook redelivery dedup, Input-step dedup, and cancelling mid-`running` competing runs stay cleanly out of scope for follow-ups.
+>
+> Next time, I would move schema updates into versioned pre-deploy migrations instead of a single boot transaction. My expert tip for duplicate worker side effects: always run both a 0-millisecond burst and a 2-second delayed repeat before touching concurrency—throttling workers only hides races, while an atomic conditional `UPDATE ... RETURNING` eliminates both races and replays at full throughput."
+
+*(Pause one beat, then bring up the Task Recorder and end the recording.)*

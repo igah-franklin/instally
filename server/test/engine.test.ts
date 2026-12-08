@@ -226,10 +226,12 @@ test('test-chat contacts stay out of stats and the contact list', async () => {
 });
 
 // ─── Button taps: one branch per tap ───────────────────
-// NARRATION: "These three tests fail on the old code and pass on the fix. They push taps straight onto the BullMQ
-//   queue, exactly the way a webhook does. That lets two taps land on two of the 8 worker slots at the same
-//   moment, which a real chat can't do on demand, and it skips the test chat's 60-a-minute rate limit. Each
-//   contact gets its own external id, so every pair runs on its own run."
+// NARRATION: "I am at the bottom of server/test/engine.test.ts, right below the closing brace of the test-chat
+//   contacts test at line 226, so the new contacts created by these tests do not affect the contact-count assertion
+//   earlier in the file. First I am adding five small helper functions—inbound, botMessages, settle, count, and
+//   buttonsOf—that push messages directly onto the BullMQ pingwell queue via enqueue, just like real webhooks do.
+//   Using enqueue lets two taps land on two of the 8 worker slots at the exact same moment and bypasses the test
+//   chat's 60-per-minute rate limit, while each test contact gets a unique externalId and its own flow_runs row."
 
 /** A contact's message, as the worker delivers it from the webhook queue. */
 async function inbound(externalId: string, text: string, payload?: string) {
@@ -279,13 +281,18 @@ test('a tapped button sends its branch once: 20 simultaneous pairs, then a repea
   await settle(async () => (await Promise.all(ids.map(botMessages))).every((m) => m.length >= 1));
   const payloads = await Promise.all(ids.map(async (id) => buttonsOf((await botMessages(id))[0])['Send it']));
 
-  // NARRATION: "Gap 0: both taps of every pair go on the queue together, 40 jobs for 8 workers. This is the race."
+  // NARRATION: "Inside the first new test in server/test/engine.test.ts, after 20 contacts each receive the 'Want the
+  //   guide?' menu, I am firing the simultaneous gap-0 burst using Promise.all and ids.flatMap to enqueue two
+  //   identical 'Send it' taps per contact—40 jobs at once across the 8 worker slots—to reproduce the concurrency race.
+  //   Then I wait with settle and loop over all 20 contact IDs asserting count of 'Here is the guide' equals 1."
   await Promise.all(ids.flatMap((id, i) => [inbound(id, 'Send it', payloads[i]), inbound(id, 'Send it', payloads[i])]));
   await settle(async () => (await Promise.all(ids.map(botMessages))).every((m) => count(m, 'Here is the guide') >= 1));
   for (const id of ids) assert.equal(count(await botMessages(id), 'Here is the guide'), 1, `${id}: simultaneous pair sent the branch twice`);
 
-  // NARRATION: "Gap 2000: the same buttons tapped again two seconds later, long after the first tap finished. No
-  //   concurrency is involved at all, so this is the replay. It still has to send nothing."
+  // NARRATION: "Still inside the first new test in server/test/engine.test.ts, I am now typing await sleep(2000) to
+  //   wait two full seconds after the first taps finished, then enqueuing the exact same 'Send it' payload once more
+  //   for all 20 contacts. No concurrency is involved after two seconds, so this checks the unguarded replay case and
+  //   asserts every contact still has exactly 1 copy of 'Here is the guide'."
   await sleep(2000);
   await Promise.all(ids.map((id, i) => inbound(id, 'Send it', payloads[i])));
   await settle(async () => false, 1200);
@@ -322,13 +329,17 @@ test('an older button still resumes its branch, once', async () => {
   await inbound(id, 'Next', menuA.Next);
   await settle(async () => count(await botMessages(id), 'Menu B') === 1);
 
-  // NARRATION: "The run has moved on to Menu B, so it's no longer waiting on Menu A. Tapping Other on the old Menu A
-  //   must still resume its branch. That's why the claim can't be 'status = waiting_button': that check would
-  //   silently drop this tap."
+  // NARRATION: "Inside the second new test, 'an older button still resumes its branch, once', in
+  //   server/test/engine.test.ts, the contact has already tapped Next on Menu A and moved the run forward to Menu B.
+  //   Now I am calling inbound with menuA.Other to tap the older Other button on Menu A, then waiting with settle until
+  //   'You picked Other' arrives once. This proves why checking status = waiting_button on the current node would fail:
+  //   it would wrongly drop valid taps on older messages."
   await inbound(id, 'Other', menuA.Other);
   await settle(async () => count(await botMessages(id), 'You picked Other') === 1);
 
-  // NARRATION: "...but only once. Tapping old Other again, or old Next again, sends nothing."
+  // NARRATION: "Right below the older Other tap in server/test/engine.test.ts, I am tapping menuA.Other and
+  //   menuA.Next a second time, waiting with settle, and asserting that 'You picked Other' and 'Menu B' each still have
+  //   a count of 1 so an older button resumes its branch once and never replays."
   await inbound(id, 'Other', menuA.Other);
   await inbound(id, 'Next', menuA.Next);
   await settle(async () => false, 1500);
@@ -364,14 +375,19 @@ test('a looping button works on every pass, and each pass only once', async () =
   await inbound(id, 'More', pass1);
   await settle(async () => count(await botMessages(id), 'Another tip?') === 2);
   const pass2 = buttonsOf((await botMessages(id)).filter((m) => m.text === 'Another tip?')[1]).More;
-  // NARRATION: "Same run, same node, same button, but the second pass has a different payload. If the key were the
-  //   bare payload, this is where the loop would break."
+  // NARRATION: "Inside the third new test, 'a looping button works on every pass, and each pass only once', in
+  //   server/test/engine.test.ts, tapping More sends 'Here is a tip' and loops back to the same 'Another tip?' menu.
+  //   I am capturing the More button payload from the first display as pass1 and from the second display as pass2, then
+  //   writing assert.notEqual(pass2, pass1) because both passes share the same run, node, and button and must carry
+  //   different display numbers—otherwise a bare-payload key would block the second pass of the loop."
   assert.notEqual(pass2, pass1, 'each pass of the loop needs its own payload');
 
   await inbound(id, 'More', pass2);
   await settle(async () => count(await botMessages(id), 'Here is a tip') === 2);
 
-  // NARRATION: "And the first pass's button, tapped again now, is still a repeat."
+  // NARRATION: "At the end of the looping-button test in server/test/engine.test.ts, after pass2 produces the second
+  //   'Here is a tip' message, I am re-tapping pass1—the button from the first pass—waiting with settle, and asserting
+  //   that 'Here is a tip' stays at 2 so an already-used pass stays claimed forever."
   await inbound(id, 'More', pass1);
   await settle(async () => false, 1500);
   assert.equal(count(await botMessages(id), 'Here is a tip'), 2);
