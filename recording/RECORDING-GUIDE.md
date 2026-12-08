@@ -1,144 +1,349 @@
-# Recording guide: "a button tapped twice sends its branch twice"
+# Recording Guide: "A Button Tapped Twice Sends Its Branch Twice"
 
-This is your script for the session. It lists every file the fix touches, the order to open them in, the exact lines to change, what to show in DataGrip and Redis Insight, and a closing epilogue.
+Think of this guide like a **recipe book + movie script** for your recording session. Follow every checkbox in order and you won't miss a single tool, command, click, or line of code.
 
-Every changed spot in the code carries a `// NARRATION:` (or `-- NARRATION:` in SQL) comment. That comment is what you say out loud while typing that line. Before the fix ships, remove the comments with a search for `NARRATION` (see "After recording").
-
----
-
-## 0. The files
-
-### Files the fix changes (final output 1)
-
-| # | File | What changes | How to open it in WebStorm |
-|---|------|--------------|----------------------------|
-| 1 | `server/src/db/schema.sql` | Two new columns on `flow_runs`: `buttons_shown` and `taps_claimed` | ⇧⌘O → type `schema.sql` → ⌘L → line number |
-| 2 | `server/src/engine/runner.ts` | Payload gets a display number, each display is counted, and each tap is claimed atomically | ⇧⌘O → `runner.ts` |
-| 3 | `server/test/channels.test.ts` | The byte-limit test now proves the worst-case payload still fits in 64 bytes | ⇧⌘O → `channels.test.ts` |
-| 4 | `server/test/engine.test.ts` | Three new tests: 20 simultaneous pairs plus a repeat 2 s later, older button, loop pass | ⇧⌘O → `engine.test.ts` |
-
-Nothing else in `server/` or `web/` changes. The worker still runs at `concurrency: 8` (`server/src/worker.ts:35`).
-
-### Recording files (in `recording/`, not part of the app)
-
-| File | Role |
-|------|------|
-| `recording/tap-burst.ts` | **Input 3.** Fires N tap pairs at the BullMQ queue with a set gap and counts copies of the branch per pair. Contains no fix. |
-| `recording/test-flows.json` | **Input 4.** The three test flows (burst, older button, looping menu). `tap-burst.ts --setup` installs them. |
-| `recording/BUG-REPORT.md` | **Input 2 (draft).** The backend lead's bug report. Edit it into your own words. |
-| `recording/ROOT-CAUSE.md` | **Final output 2 (draft).** The root-cause note. Swap in your own numbers after recording. |
-| `recording/logs/reference-*.txt` | My measured runs, so you know what to expect. Your on-camera logs are **final output 3**. |
-| `recording/fix.patch` | The complete fix as a patch, as a backup. |
+> **What is this bug in plain English?**
+> Imagine pressing an elevator button twice because the doors felt slow, and the elevator shows up *twice*—or ordering a pizza, tapping "Order" twice, and getting two pizzas!
+> Right now in Pingwell, when a user taps a chat button twice (either at the exact same millisecond **or** 2 seconds apart), the bot sends the reply branch **twice**. Your job on camera is to show the bug, prove *why* it happens, fix it, and prove the fix works.
 
 ---
 
-## 1. Before you press record
+## 1. Prerequisites & Tools You Need Ready
 
-1. **Reset the code to the bug, keeping the fix safe:**
+Before you touch the code, make sure you have all of these installed and ready on your computer:
+
+1. **Node.js 20+** (Node 22 recommended) and **npm**
+2. **Postgres 14+** and **Redis 6+**
+   - Easiest way: **Docker Desktop** running, so `docker compose up -d` starts Postgres 16 and Redis 7 automatically.
+   - Or: your own local Postgres and Redis servers running.
+3. **Git** (to reset the code back to the buggy version before recording, and restore/check your diff after).
+4. **WebStorm** (your code editor & debugger).
+   - Mac shortcuts used below: `⇧⌘O` (Open File), `⌘L` (Go to Line), `⇧⌘F` (Search Across Files).
+   - *(On Windows/Linux: `Ctrl+Shift+N`, `Ctrl+G`, `Ctrl+Shift+F`.)*
+5. **DataGrip** (to look inside the Postgres database tables live on camera).
+6. **Redis Insight** (to look inside the Redis job queue live on camera).
+7. **Screen & mic recorder** (OBS, QuickTime, Loom, etc.).
+
+---
+
+## 2. The Files Cheat Sheet
+
+### A. The 4 App Files You Will Edit on Camera (**Final Output 1**)
+
+| # | File | What we change in it (in simple words) | How to open in WebStorm |
+|---|---|---|---|
+| 1 | `server/src/db/schema.sql` | Adds two memory boxes to the `flow_runs` table: `buttons_shown` (counts how many times buttons were shown) and `taps_claimed` (remembers which buttons were already clicked). | `⇧⌘O` → `schema.sql` → `⌘L` → `105` |
+| 2 | `server/src/engine/runner.ts` | Puts a unique display number onto every button, counts each time buttons are shown, and locks in ("claims") each tap so the same button tap can never run twice. | `⇧⌘O` → `runner.ts` |
+| 3 | `server/test/channels.test.ts` | Updates the size test to prove even a huge display number still fits inside Telegram's 64-byte button limit. | `⇧⌘O` → `channels.test.ts` |
+| 4 | `server/test/engine.test.ts` | Adds 3 new automated tests: (1) 20 pairs of double-taps + a late tap 2s later, (2) clicking an old button from earlier in the chat, (3) clicking a looping menu button multiple times. | `⇧⌘O` → `engine.test.ts` |
+
+Nothing else in `server/` or `web/` changes! The background worker still runs with **`concurrency: 8`** (`server/src/worker.ts` line 35)—meaning 8 workers can handle messages at once.
+
+### B. Helper Files in `recording/` (Not Part of the Shipped App)
+
+| File | What it is for |
+|---|---|
+| `recording/tap-burst.ts` | **Input 3.** A robot script that sends 20 pairs of fake double-taps straight into the BullMQ job queue and counts how many replies came out. Contains no fix. |
+| `recording/test-flows.json` | **Input 4.** Three ready-made bot flows (`burst`, `older`, `loopy`). Running `tap-burst.ts --setup` installs them into your app. |
+| `recording/BUG-REPORT.md` | **Input 2 (draft).** The backend lead's bug report. Rewrite this into your own words if needed. |
+| `recording/ROOT-CAUSE.md` | **Final output 2 (draft).** Explanation of why the bug happened and how you fixed it. Update it with your own recorded test numbers afterward. |
+| `recording/logs/reference-*.txt` | Example logs from a test run so you know what "before" and "after" should look like. Your own saved logs will be **Final output 3**. |
+| `recording/fix.patch` | A backup copy of the entire fix, just in case you ever need to re-apply or compare it. |
+
+---
+
+## 3. Setup Checklist — Do ALL of This BEFORE You Press Record
+
+Follow these steps in order from the repo root (`instareply-mercor-bug/`):
+
+### Step 3.1: Install dependencies & create `.env`
+1. Install Node packages (if `node_modules` isn't there yet):
    ```bash
-   git stash push -m "duplicate-tap fix" -- server/src server/test
+   npm install
    ```
-   After this, `runner.ts`, `schema.sql` and the two test files are back to the original code. `recording/` is untouched because it isn't tracked yet. To bring the fix back: `git stash pop`, or `git apply recording/fix.patch`.
-2. Start Postgres and Redis (`docker compose up -d`, or your local ones) and make sure `.env` points at them.
-3. Start the app: `npm run dev`. The worker runs in-process, and the schema migrates on boot.
-4. Sign up in the dashboard once, if this database has no account yet.
-5. Install the test flows: `npx tsx recording/tap-burst.ts --setup`
-6. **DataGrip:** connect to the app database and open a console with the three queries in section 6.
-7. **Redis Insight:** connect to the app's Redis and filter keys by `bull:pingwell:*`.
-8. **WebStorm:** open the repo, and open the four files from section 0 as tabs in that order.
+2. Create your `.env` file by copying the example:
+   ```bash
+   cp .env.example .env
+   ```
+3. **IMPORTANT PORT CHECK!** Look at `docker-compose.yml` vs `.env`:
+   - If you use **`docker compose up -d`**, Docker runs Postgres on port **`5433`** (`5433:5432`), NOT `5432`!
+   - Open `.env` and change `DATABASE_URL` to use port `5433`:
+     ```env
+     DATABASE_URL=postgres://pingwell:pingwell@localhost:5433/pingwell
+     ```
+   - *(If you use your own local Postgres on `5432`, leave `5432` as-is.)*
 
-> If you run the test suite against a **brand-new, empty** database, the first run can fail with `duplicate key ... pg_extension_name_index`. That's an existing race between the test files on `create extension pgcrypto`, it happens on the original code too, and it isn't part of this bug. Run `npm run migrate:dev -w server` once first.
+### Step 3.2: Start Postgres & Redis
+```bash
+docker compose up -d
+```
+Make sure both Postgres and Redis containers are healthy and running.
+
+### Step 3.3: Initialize the database once
+Run this **once** on a brand-new empty database:
+```bash
+npm run migrate:dev -w server
+```
+> **Why?** If you run `npm test` on a completely empty database without doing this first, two test files race to run `create extension pgcrypto` at the same time and the first run can fail with `duplicate key ... pg_extension_name_index`. That's an old test setup quirk, not part of our bug—running `migrate:dev` once avoids it.
+
+### Step 3.4: Put the code back into the "Buggy" state
+Right now, the repo may already have the fix in `server/src` and `server/test`. Hide the fix safely in Git's stash so you can start recording with the **broken** code:
+```bash
+git stash push -m "duplicate-tap fix" -- server/src server/test
+```
+- Now `schema.sql`, `runner.ts`, `channels.test.ts`, and `engine.test.ts` are back to the original buggy code.
+- `recording/` stays untouched because it isn't tracked yet.
+- *(Safety net: if anything goes wrong, you can always bring the fix back with `git stash pop` or `git apply recording/fix.patch`.)*
+
+### Step 3.5: Start the app
+```bash
+npm run dev
+```
+- This starts the backend API + in-process BullMQ worker (port `4000`) and the frontend dashboard (port `5173`).
+- *(Note for Windows PowerShell users: `npm run dev` uses `&` in `package.json`, which only works in Mac/Linux bash/zsh or Git Bash. On PowerShell, open two terminals and run `npm run dev -w server` in one and `npm run dev -w web` in the other.)*
+
+### Step 3.6: Create an account in the dashboard (if you haven't yet)
+1. Open **http://localhost:5173** in your browser.
+2. Click **Sign up** and create an account + workspace (this automatically creates the **Test chat** sandbox channel that `tap-burst.ts` needs).
+3. **Where is the 6-digit verification code?** Because `RESEND_API_KEY` is blank in `.env`, no real email is sent—look at the **server terminal log** and copy the 6-digit code printed there to finish verifying and logging in!
+
+### Step 3.7: Install the 3 test flows
+Run this in your terminal:
+```bash
+npx tsx recording/tap-burst.ts --setup
+```
+You should see: `Test flows installed: keywords burst, older, loopy.`
+
+### Step 3.8: Set up your 3 desktop apps for the camera
+1. **DataGrip:**
+   - Connect to your Postgres database (`host: localhost`, `port: 5433` if using Docker or `5432` if local, `user: pingwell`, `password: pingwell`, `database: pingwell`).
+   - Open a SQL console tab and paste the 3 queries from **Section 5** below so they are ready to click and run.
+2. **Redis Insight:**
+   - Connect to Redis (`localhost:6379`).
+   - Filter keys by `bull:pingwell:*`.
+3. **WebStorm:**
+   - Open the `instareply-mercor-bug` repo.
+   - Open these 4 tabs in exact order:
+     1. `server/src/db/schema.sql`
+     2. `server/src/engine/runner.ts`
+     3. `server/test/channels.test.ts`
+     4. `server/test/engine.test.ts`
 
 ---
 
-## 2. Phase 1: Reproduce
+## 4. Recording Script — Follow Along Step by Step!
 
-| Step | Where | Do | Say |
+> **How to read the "Say" column & `NARRATION` comments:**
+> Every spot in the code you will type has a `// NARRATION:` (or `-- NARRATION:` in SQL) comment in the reference patch (`recording/fix.patch`). Those comments tell you what to explain out loud as you type. Remember to delete all `NARRATION` comments after recording before shipping!
+
+---
+
+### Phase 1: Show the Bug Happening ("Reproduce")
+
+| Step | Where | What to do | What to say out loud |
 |---|---|---|---|
-| 1.1 | Terminal | `npm test`. All **20** existing tests pass (auth 5, channels 7, engine 8). | "Everything is green. The suite only ever taps a button once, so it can't see this bug." |
-| 1.2 | Terminal | `npx tsx recording/tap-burst.ts --gap 0 --out recording/logs/before-gap0.txt` | "20 contacts, each taps the same button twice at the same moment." |
-| 1.3 | Terminal | Result: **20/20 DUPLICATE**, copies = 2 for every pair. | "Every pair got the branch twice." |
-| 1.4 | DataGrip | Query A (copies per contact) | "Two outgoing copies for every contact, confirmed in the database." |
-| 1.5 | Redis Insight | Open two `bull:pingwell:<id>` job hashes from the same pair and compare `processedOn`. | "Both taps were picked up within the same few milliseconds, on two of the 8 worker slots." |
+| **1.1** | Terminal | Run `npm test` | *"First let's run the existing test suite. All 20 tests pass—5 auth, 7 channels, 8 engine. Everything looks green, because the tests only ever tap a button once, so they can't see this bug."* |
+| **1.2** | Terminal | Run:<br>`npx tsx recording/tap-burst.ts --gap 0 --out recording/logs/before-gap0.txt` | *"Now I'll simulate 20 contacts where each person taps the exact same button twice at the exact same moment—0 milliseconds apart."* |
+| **1.3** | Terminal | Point at the output: **20/20 DUPLICATE**, `copies = 2` for every pair. | *"Look at that: 20 out of 20 pairs got the branch twice."* |
+| **1.4** | DataGrip | Highlight & run **Query A** (copies per contact). | *"Checking Postgres confirms it: two outgoing copies of `'Here is the guide'` were saved for every single contact."* |
+| **1.5** | Redis Insight | Open two `bull:pingwell:<id>` job hashes from the same pair and compare `processedOn`. | *"In Redis, we can see why: both tap jobs were picked up within the same few milliseconds on two of our 8 worker slots."* |
 
-## 3. Phase 2: Race or replay?
+---
 
-| Step | Where | Do | Say |
+### Phase 2: Is It Only a Speed Race, or Is Memory Missing? ("Race or Replay?")
+
+| Step | Where | What to do | What to say out loud |
 |---|---|---|---|
-| 2.1 | Terminal | `npx tsx recording/tap-burst.ts --gap 2000 --out recording/logs/before-gap2000.txt` | "If this were only a race, putting 2 seconds between the taps would make it go away." |
-| 2.2 | Terminal | Result: **still 20/20 DUPLICATE**. | "It doesn't go away. The second tap arrives long after the first one finished, so this is a replay that nothing guards against. Turning concurrency down to 1 would fix nothing here." |
-| 2.3 | WebStorm | Open `runner.ts`. Breakpoint at **line 217** (`if (!graph.nodes.some(...` in `handleButton`) and in `setRun` (**line 33** in the original code). Run with Debug. In the Test chat, tap a button twice. | "Second tap: the run is loaded and the node exists, and that's all the code checks. Then setRun sets it back to running, and the branch executes again." |
-| 2.4 | DataGrip | Query C (run row) on that contact | "The run has already finished, or moved on to another node, and the second tap runs anyway." |
+| **2.1** | Terminal | Run:<br>`npx tsx recording/tap-burst.ts --gap 2000 --out recording/logs/before-gap2000.txt` | *"If this were only a speed race between two workers, putting a full 2-second gap between the two taps would make the problem disappear."* |
+| **2.2** | Terminal | Point at the output: **still 20/20 DUPLICATE**. | *"It does NOT go away! The second tap arrives 2 seconds later—long after the first one finished—and it still sends a second copy. That proves this is also a replay bug that nothing checks for. Slowing workers down to concurrency 1 wouldn't fix this."* |
+| **2.3** | WebStorm + Browser (**UI click!**) | 1. Open `server/src/engine/runner.ts`.<br>2. Put a debugger **breakpoint** on `if (!graph.nodes.some(...` inside `handleButton` (original **line 217**) and on `setRun` (original **line 33**).<br>3. Start the server in **Debug** mode in WebStorm.<br>4. In the browser (`http://localhost:5173`), go to **Flows**, open **Tap burst**, click **Test** (top right) to open **Test chat**, and click **▶ Run flow** (or type `burst`).<br>5. When `"Want the guide?"` appears with the **"Send it"** button, **click "Send it" twice** in the Test chat! | *"Let's watch what happens in the debugger on that second tap: `handleButton` loads the run, checks that the node exists in the graph, and that's all it checks! Then `setRun` flips the run back to `'running'` and executes the whole branch all over again."* |
+| **2.4** | DataGrip | Run **Query C** (the `flow_runs` row—remember to temporarily remove `buttons_shown` and `taps_claimed` from the SELECT since those columns don't exist yet!). | *"Even when the run had already finished (`done`) or moved on to another step, the second tap walks right in and runs again."* |
 
-**Conclusion to say:** "It's both. A replay that nothing guards against, which the 2-second test proves, and a race under concurrency 8, which the simultaneous test shows. The fix has to stop repeats, and do it atomically so two simultaneous taps can't both get through."
+**Say this wrap-up before Phase 3:**
+> *"So it's both! It's a replay bug because nothing remembers a tap was already used—proved by the 2-second test—and it's a race condition under concurrency 8—proved by the 0-millisecond test. Our fix needs to stop repeats, AND do it atomically in the database so two simultaneous taps can't both slip through."*
 
-## 4. Phase 3: Choose the key
+---
 
-| Step | Where | Do | Say |
+### Phase 3: Pick the Right "Stamp" ("Choose the Key")
+
+Explain out loud the 4 ideas for how to tell one button tap from another, and why 3 of them don't work:
+
+1. **Idea 1 (Ruled out): Channel message ID** (like Telegram's `callback_query.id` or Meta's `mid`)
+   - *Why it fails:* Every time a real person taps a button twice, Telegram/Meta gives the second tap a **brand-new** message ID! It only catches the platform retrying the exact same webhook, not a human double-tapping.
+2. **Idea 2 (Ruled out): Only allow taps when `status = 'waiting_button'`**
+   - *Why it fails:* What if a user gets Menu A, clicks "Next" to move to Menu B, and then scrolls up and taps "Other" on the old Menu A? If we blocked everything unless `status = 'waiting_button'` on Menu A, older buttons would silently break!
+3. **Idea 3 (Ruled out): Bare payload (`pw:<run>:<node>:<button>`)**
+   - *Why it fails:* What if a flow has a **loop** (e.g., "Send me another tip → More → back to the same menu")? Every pass around the loop sends the exact same string, so blocking the bare payload would break the button on pass #2!
+4. **Idea 4 (THE WINNER): Run ID + Node + Button + Display Number**
+   - *Why it works:* Every single time the bot displays a set of buttons in a run, it counts up (`1`, `2`, `3`...). We stick that number onto the button payload.
+     - Tapping the **same** button on the **same** message twice → **same key** → blocked!
+     - Tapping an **older** button from earlier → **different node/button key** → still works (once)!
+     - Tapping the **same** button on pass #2 of a **loop** → **new display number** → works (once per pass)!
+
+> **Suggested camera flow:** Right here (before fixing the code), jump to **Step 4.6** and add the 3 new tests to `server/test/engine.test.ts`, then run `npm test` to show **3 failing red tests** (`simultaneous pair`, `older button`, and `looping button`). Then come back and do Steps **4.1 → 4.5** to turn them all green! *(Or implement in order 4.1 → 4.6—either works, just follow the exact line order below.)*
+
+---
+
+### Phase 4: Type the Fix (Follow This Exact Order!)
+
+> **CRITICAL RULE:** Do `schema.sql` **first**, and **stop & restart `npm run dev`** right after saving `schema.sql`!
+> Why? `npm run dev` watches `.ts` files for changes, **not `.sql` files**. Restarting `npm run dev` runs `schema.sql` on boot so Postgres actually creates the two new columns before `runner.ts` tries to query them.
+
+#### 4.1 Edit `server/src/db/schema.sql`
+1. Open `server/src/db/schema.sql` (`⇧⌘O` → `schema.sql`) and jump to **line 105** (`⌘L` → `105`)—the blank line right after `create table if not exists flow_runs (...)` and **above** `create index if not exists flow_runs_waiting_idx`.
+2. Add this SQL (and read the `-- NARRATION:` comment out loud while typing):
+   ```sql
+   -- Button taps: one branch per tap.
+   -- NARRATION: "Two new columns on flow_runs, added idempotently because this file runs on every boot.
+   --   buttons_shown counts how many times this run has displayed a set of buttons, so every display gets its own
+   --   number, even when a looping flow shows the same message again. taps_claimed records every tap the run has
+   --   already acted on. Taps are claimed per run, so the claim lives on the run row and no new table is needed.
+   --   Placement matters: this whole file runs as one transaction, and the CREATE INDEX below takes a SHARE lock
+   --   on flow_runs. If this ALTER came after it, two processes booting together would each hold SHARE and wait
+   --   for the other's exclusive lock, which is a deadlock. Putting it first means the second process simply waits."
+   alter table flow_runs
+     add column if not exists buttons_shown int not null default 0,
+     add column if not exists taps_claimed text[] not null default '{}';
+   ```
+   *(In the finished file, this sits at **lines 106–116**.)*
+3. **Stop and restart `npm run dev`** now!
+4. *(Check in DataGrip)* Refresh the `flow_runs` table schema to show the new `buttons_shown` (`0`) and `taps_claimed` (`{}`) columns.
+
+#### 4.2 Edit `server/src/engine/runner.ts` (Part 1: Payload format at the top)
+1. Open `server/src/engine/runner.ts` and go to original **lines 11–19** (`buttonPayload` and `parseButtonPayload`).
+2. Update them to take a 4th argument `shown` and return `tapKey` (finished file: **lines 11–34**):
+   ```ts
+   /**
+    * Button payloads carry the run and node so a tap can resume exactly where it was shown,
+    * plus the display number so every display of a button set has its own payload.
+    */
+   // NARRATION: "The payload used to be run, node and button, so the same message shown twice in a loop produced the
+   //   very same string, and two taps on it were indistinguishable. I'm adding a fifth part: the display number.
+   //   It's written in base 36 to keep it short. Builder ids put the payload at 57 bytes, and Telegram silently cuts
+   //   callback_data at 64. So there are 7 bytes left: one for the colon and up to six base-36 digits, which is
+   //   over two billion displays per run before anything could be cut."
+   export const buttonPayload = (runId: string, nodeId: string, buttonId: string, shown: number) =>
+     `pw:${runId}:${nodeId}:${buttonId}:${shown.toString(36)}`;
+
+   export function parseButtonPayload(p: string | undefined) {
+     if (!p?.startsWith('pw:')) return null;
+     const [, runId, nodeId, buttonId, shown] = p.split(':');
+     if (!runId || !nodeId || !buttonId) return null;
+     // NARRATION: "The tap key is everything after the run id. The run id already picks the row, so inside that row
+     //   node + button + display number names exactly one button on exactly one message. A second tap on it has
+     //   the same key, a button from an older message has a different one, and the same button on the next pass
+     //   of a loop has a new display number. Old four-part payloads already sitting in chats have no display
+     //   number. They still work, and their key is just node + button, so even they can only be acted on once."
+     const tapKey = shown ? `${nodeId}:${buttonId}:${shown}` : `${nodeId}:${buttonId}`;
+     return { runId, nodeId, buttonId, tapKey };
+   }
+   ```
+3. You'll see a red squiggle lower down in `runner.ts` (around line 136) because `buttonPayload(...)` now expects 4 arguments. Leave it—that's the next stop!
+
+#### 4.3 Edit `server/src/engine/runner.ts` (Part 2: Count displays in `execute`)
+1. Jump to `⌘L` → **136** (inside `case 'message':`, right after `const buttons = ...`).
+2. Add the counter update and pass `shown` into `buttonPayload` (finished file: **lines 147–163**):
+   ```ts
+         case 'message': {
+           const buttons = (node.data.buttons ?? []).filter((b) => b.label?.trim());
+           // NARRATION: "Before the buttons go out, the run counts this display. One UPDATE ... RETURNING both increments
+           //   the counter and reads it back, so even two jobs on the same run can never get the same number.
+           //   Messages without buttons skip this, so they don't use up a number."
+           let shown = 0;
+           if (buttons.length) {
+             const [counted] = await q<{ buttons_shown: number }>(
+               'update flow_runs set buttons_shown = buttons_shown + 1 where id = $1 returning buttons_shown',
+               [run.id],
+             );
+             shown = counted.buttons_shown;
+           }
+           await send(run, contact, {
+             text: renderText(node.data.text ?? '', contact),
+             imageUrl: node.data.imageUrl || undefined,
+             buttons: buttons.map((b) => ({ label: b.label, payload: buttonPayload(run.id, node!.id, b.id, shown) })),
+           });
+   ```
+3. The red squiggle disappears! Every message with buttons now gets `:1`, `:2`, `:3`... at the end of its payload.
+
+#### 4.4 Edit `server/src/engine/runner.ts` (Part 3: Claim the tap in `handleButton`)
+1. Jump to `handleButton` (around original **line 217**, right after `if (!graph.nodes.some((n) => n.id === parsed.nodeId)) return false;` and **before** `// Tapping an old button supersedes any other active run.`).
+2. Add the atomic Postgres claim (finished file: **lines 245–262**):
+   ```ts
+     // Claim this tap before acting on it: the first copy of a tap runs the branch, every repeat is dropped.
+     // NARRATION: "This is the actual fix. Before, nothing here checked whether this tap had already been handled, so
+     //   a second tap 2 seconds later simply ran the branch again (the replay), and two taps at the same moment
+     //   both got through on two of the 8 worker slots (the race). Now the tap is claimed with one conditional
+     //   UPDATE: add the tap key to taps_claimed only if it isn't already there. Postgres locks the row for the
+     //   update, so when two workers arrive together the second one waits, re-checks the WHERE against the
+     //   committed row, finds its key already there and updates nothing. Exactly one tap wins, with no lock held
+     //   across any network send."
+     const claimed = await one(
+       `update flow_runs set taps_claimed = array_append(taps_claimed, $3)
+        where id = $1 and contact_id = $2 and not ($3 = any(taps_claimed))
+        returning id`,
+       [run.id, contactId, parsed.tapKey],
+     );
+     // NARRATION: "If the claim failed, this tap is a repeat. We return true, meaning 'handled', not false. False would
+     //   let the button's label fall through to the input step and keyword triggers, and could start a different
+     //   flow. The duplicate is still saved in the inbox; it just doesn't run the branch again."
+     if (!claimed) return true;
+   ```
+   > **Plain-English explanation:** Think of `taps_claimed` as a guest list at a party. Postgres only lets one worker look at and write to the guest list at a time. Worker #1 writes `"menu:go:1"` on the list and gets in. Worker #2 waits a split second, looks at the list, sees `"menu:go:1"` is already written down, and quietly goes home (`return true`).
+
+#### 4.5 Edit `server/test/channels.test.ts`
+1. Open `server/test/channels.test.ts` and go to **line 106** (`test('Button payloads fit Telegram’s 64-byte callback limit', ...)`).
+2. Update it to test the largest 6-digit base-36 display number (`36 ** 6 - 1` = `'zzzzzz'`) and backward-compatible 4-part payloads (finished file: **lines 106–117**):
+   ```ts
+   test('Button payloads fit Telegram’s 64-byte callback limit', () => {
+     // NARRATION: "36^6 - 1 is the largest display number that still fits in six base-36 digits, 'zzzzzz'. With
+     //   builder-style ids the payload is exactly 64 bytes, right at Telegram's limit and not one byte over, so the
+     //   display number can never be silently cut off."
+     const p = buttonPayload(crypto.randomUUID(), 'n_abc123', 'b_xyz789', 36 ** 6 - 1);
+     assert.ok(Buffer.byteLength(p) <= 64, `${p.length} bytes`);
+     assert.deepEqual(parseButtonPayload(p)?.nodeId, 'n_abc123');
+     assert.equal(parseButtonPayload(p)?.tapKey, 'n_abc123:b_xyz789:zzzzzz');
+     // NARRATION: "Payloads sent before this change have four parts. They must still parse, with a key of node + button."
+     assert.equal(parseButtonPayload('pw:r:n:b')?.tapKey, 'n:b');
+     assert.equal(parseButtonPayload('GET_STARTED'), null);
+   });
+   ```
+
+#### 4.6 Edit `server/test/engine.test.ts`
+1. Open `server/test/engine.test.ts` and go to **line 12**: change the import to also pull in `enqueue`:
+   ```ts
+   import { enqueue, queue } from '../src/queue.js';
+   ```
+2. Jump to the **very bottom** of the file (original **line 226**—it MUST go at the bottom because the test right above it at line 218 counts test-chat contacts, and our new tests create extra contacts!).
+3. Add the helpers (`inbound`, `botMessages`, `settle`, `count`, `buttonsOf`) and the 3 new tests (finished file: **lines 228–378**—copy directly from `recording/fix.patch` lines 148–298 if typing live is too long):
+   - **Test 1 (line 259):** 20 simultaneous pairs + a repeat 2 seconds later.
+   - **Test 2 (line 295):** Clicking an older button after moving to Menu B still works once, and repeats are ignored.
+   - **Test 3 (line 340):** A looping menu gives a new payload on pass 2 so it works on every pass, and pass 1's old button still stays blocked on repeat.
+   - *(On the buggy code, all 3 fail with `expected 1, actual 2` or `each pass of the loop needs its own payload`. With the fix, all 3 pass!)*
+
+---
+
+### Phase 5: Prove It Works! ("Verify and Hand Over")
+
+| Step | Where | What to do | What you should see |
 |---|---|---|---|
-| 3.1 | DataGrip | Query B. The two taps of a pair have an **identical payload**. | "Within a pair, the payload is byte-for-byte the same. The payload alone can't tell a double tap from a genuine second tap." |
-| 3.2 | Explain | **Channel message id** (Telegram `callback_query.id`, Meta `mid`) | "Different for each real tap, so a double tap looks like two new taps. It only catches the platform redelivering one webhook. Ruled out." |
-| 3.3 | Explain | **Run status = waiting_button** | "Breaks older buttons: once the run has moved on, an old button would be silently dropped. The older-button test rules it out." |
-| 3.4 | Explain | **Bare payload** | "In a loop, every pass sends the same string, so the second pass would be blocked. The loop test rules it out." |
-| 3.5 | Explain | **Per-display number + node + button, scoped to the run** | "Kept. Each time buttons are shown they get a new number. A second tap on the same button is the same key; an older message or the next loop pass is a different key." |
+| **5.1** | Terminal | `npx tsx recording/tap-burst.ts --gap 0 --out recording/logs/after-gap0.txt` | **0/20** pairs wrong! Every single pair shows `copies 1  ok`. |
+| **5.2** | Terminal | `npx tsx recording/tap-burst.ts --gap 2000 --out recording/logs/after-gap2000.txt` | **0/20** pairs wrong! |
+| **5.3** | DataGrip | Run **Query C** on `flow_runs` | `buttons_shown = 1`, `taps_claimed = {menu:go:1}` — one tap claimed per run, duplicate rejected! |
+| **5.4** | Terminal | `npm test` | **23 pass, 0 fail** (20 old tests + 3 new tests). Concurrency is still 8. |
+| **5.5** | Terminal | `npm run typecheck` | Clean (0 TypeScript errors). |
+| **5.6** | Editor | Open `recording/ROOT-CAUSE.md` and `recording/BUG-REPORT.md` | Swap in your own measured numbers/words (**Final output 2**). |
 
-Here you write the three tests first and run them on the bug. All three fail. See step 5.4 for the code.
+*(My reference runs in `recording/logs/reference-*.txt` measured: Before = 20/20 and 20/20; After = 0/20 and 0/20.)*
 
-## 5. Phase 4: Implement (type in this order)
+---
 
-> **Order matters.** Do `schema.sql` first. `runner.ts` will use the new columns, and `npm run dev` restarts on `.ts` changes but **doesn't watch `.sql`**. After editing `schema.sql`, stop and restart `npm run dev` once, so the migration on boot adds the columns.
+## 5. DataGrip & Redis Insight Cheat Sheet
 
-### 5.1 `server/src/db/schema.sql`
-- **Go to:** original **line 105**, the blank space between `create table if not exists flow_runs (...)` (ends at line 105) and `create index if not exists flow_runs_waiting_idx` (line 106).
-- **Type:** the `alter table flow_runs add column if not exists buttons_shown ..., add column if not exists taps_claimed ...` block and its NARRATION comment. In the finished file it's at **lines 106–116**.
-- **Expected outcome:** after restarting `npm run dev`, DataGrip shows the two new columns on `flow_runs` (refresh the schema). Existing rows get `0` and `{}`.
-- **Why this exact spot:** the narration explains the deadlock that happens if it's placed after the index. I actually hit that deadlock while building the fix.
-- **Then:** restart `npm run dev` and move to `runner.ts`.
-
-### 5.2 `server/src/engine/runner.ts`, top of the file
-- **Go to:** original **lines 11–19** (`buttonPayload` and `parseButtonPayload`).
-- **Change:** `buttonPayload` takes a fourth argument, `shown`, and appends `:${shown.toString(36)}`. `parseButtonPayload` reads the fifth part and returns `tapKey`. Finished file: **lines 11–34**.
-- **Expected outcome:** WebStorm shows a red error at the `buttonPayload(...)` call inside `execute` (around line 136), because it now needs 4 arguments. Leave it. That's the next stop.
-- **Then:** ⌘L → **136**.
-
-### 5.3 `server/src/engine/runner.ts`, the message step in `execute`
-- **Go to:** original **line 132** (`const buttons = ...` inside `case 'message'`).
-- **Type:** the `let shown = 0; if (buttons.length) { update flow_runs set buttons_shown = buttons_shown + 1 ... returning buttons_shown }` block, and pass `shown` into `buttonPayload`. Finished file: **lines 147–163**.
-- **Expected outcome:** the red error is gone. A message with buttons now sends payloads ending in `:1`, `:2`, … per run.
-- **Then:** ⌘L → **217** (`handleButton`).
-
-### 5.4 `server/src/engine/runner.ts`, `handleButton`: the actual fix
-- **Go to:** original **line 217**, after `if (!graph.nodes.some((n) => n.id === parsed.nodeId)) return false;` and before `// Tapping an old button supersedes any other active run.`
-- **Type:** the claim: `update flow_runs set taps_claimed = array_append(taps_claimed, $3) where id = $1 and contact_id = $2 and not ($3 = any(taps_claimed)) returning id`, then `if (!claimed) return true;`. Finished file: **lines 245–262**.
-- **Expected outcome:** the first copy of a tap runs the branch. Every repeat, simultaneous or later, is saved in the inbox but doesn't run anything.
-- **Then:** move to the tests.
-
-### 5.5 `server/test/channels.test.ts`
-- **Go to:** **line 106**, the test `Button payloads fit Telegram's 64-byte callback limit`.
-- **Change:** call `buttonPayload(..., 36 ** 6 - 1)` and add the two `tapKey` assertions with their narration. Finished file: **lines 106–117**.
-- **Expected outcome:** the worst-case payload is exactly **64 bytes**, and old 4-part payloads still parse.
-
-### 5.6 `server/test/engine.test.ts`
-- **Go to:** **line 12**: change the import to `import { enqueue, queue } from '../src/queue.js';`
-- **Then:** go to the **end of the file** (original **line 226**) and add the helpers and three tests. Finished file: **lines 228–378**.
-  - helpers `inbound`, `botMessages`, `settle`, `count`, `buttonsOf`: **lines 234–257**
-  - test 1, 20 simultaneous pairs + a repeat 2 s later: **line 259**
-  - test 2, older button: **line 295**
-  - test 3, looping button: **line 340**
-- **Why at the end:** the existing test at line 218 counts test-chat contacts, and these tests create extra ones.
-- **Expected outcome:** on the original code (before 5.1–5.4) these three **fail**:
-  - test 1: `simultaneous pair sent the branch twice: expected 1, actual 2`
-  - test 2: `older button replayed: expected 1, actual 2`
-  - test 3: `each pass of the loop needs its own payload` (both passes produced the identical `pw:...:menu:more`)
-
-  After the fix, all three **pass**.
-
-> **Suggested on-camera order** (matches your phases): write 5.6 right after Phase 3 and run it on the bug to show 3 red tests, then do 5.1 → 5.2 → 5.3 → 5.4 → 5.5, then run everything green.
-
-## 6. DataGrip queries
+### DataGrip SQL Queries (Copy & Paste These!)
+*(Note: Before Step 4.1 adds the new columns, Query C will fail unless you temporarily remove `r.buttons_shown, r.taps_claimed,` from it for Phase 2.)*
 
 ```sql
--- A. Copies of the branch per tap-burst contact (latest run first)
+-- Query A: How many copies of the reply did each burst contact get? (Latest run first)
 select c.external_id,
        count(*) filter (where m.text = 'Here is the guide') as copies
 from contacts c
@@ -148,70 +353,76 @@ group by c.external_id
 order by c.external_id desc
 limit 20;
 
--- B. The two taps of each pair: same payload, a few ms apart
+-- Query B: Look at the two incoming taps of each pair — identical payload, milliseconds apart
 select c.external_id, m.created_at, m.payload->>'payload' as payload
 from messages m join contacts c on c.id = m.contact_id
 where m.direction = 'in' and m.payload ? 'payload' and c.external_id like 'burst-%'
 order by c.external_id desc, m.created_at
 limit 40;
 
--- C. The run row: after the fix, look at buttons_shown and taps_claimed
+-- Query C: Look inside flow_runs (shows buttons_shown and taps_claimed after Step 4.1)
 select r.id, r.node_id, r.status, r.buttons_shown, r.taps_claimed, r.updated_at
 from flow_runs r join contacts c on c.id = r.contact_id
 where c.external_id like 'burst-%'
 order by r.created_at desc
 limit 20;
 ```
-(Before 5.1, query C fails on the two new columns. Remove them from the query for Phase 2.)
 
-## 7. Redis Insight
-
-- Filter keys by `bull:pingwell:*`. The queue is named `pingwell` (`server/src/queue.ts`).
-- `bull:pingwell:completed` is a sorted set of finished job ids. The last 1000 are kept.
-- Open a job hash `bull:pingwell:<id>`: `data` shows the tap (`payload`), and `processedOn`/`finishedOn` show when it ran. Two jobs from one pair with nearly identical `processedOn` show the race. In the gap-2000 run they're 2 s apart and still both send, which shows the replay.
-
-## 8. Phase 5: Verify and hand over
-
-| Step | Do | Expected |
-|---|---|---|
-| 8.1 | `npx tsx recording/tap-burst.ts --gap 0 --out recording/logs/after-gap0.txt` | **0/20** pairs wrong, every pair `copies 1  ok` |
-| 8.2 | `npx tsx recording/tap-burst.ts --gap 2000 --out recording/logs/after-gap2000.txt` | **0/20** |
-| 8.3 | DataGrip query C | `buttons_shown = 1`, `taps_claimed = {menu:go:1}`: one claim per run, the duplicate rejected |
-| 8.4 | `npm test` | **23 pass, 0 fail** (20 existing + 3 new). Concurrency still 8. |
-| 8.5 | `npm run typecheck` | clean |
-| 8.6 | Edit `recording/ROOT-CAUSE.md` with your numbers. | Final output 2 |
-
-My measured reference runs are in `recording/logs/reference-*.txt`: before 20/20 and 20/20, after 0/20 and 0/20.
+### Redis Insight What to Look For
+- Filter keys by `bull:pingwell:*` (the queue is named `pingwell` in `server/src/queue.ts`).
+- `bull:pingwell:completed` holds the last 1,000 finished job IDs.
+- Click a job hash `bull:pingwell:<id>`:
+  - `data` shows the button `payload`.
+  - `processedOn` and `finishedOn` show exact timestamps.
+  - In the **gap 0** run, two jobs from the same pair have nearly identical `processedOn` timestamps → proves the **race**.
+  - In the **gap 2000** run, they are 2 seconds apart and both still sent → proves the **replay**.
 
 ---
 
-## 9. Judgment calls and how they came out
+## 6. Why We Built It This Way (Judgment Calls)
 
-1. **Serialize per contact, or mark each tap as used?** Mark each tap. The gap-2000 run is still 20/20 duplicates, and serializing can't fix that. Concurrency stays at 8.
-2. **What makes a tap unique?** Run id (which row) + node + button + display number. The message id, run status and bare payload were each ruled out by a specific case (section 4).
-   - Scope: only an **identical repeat** is blocked. Tapping a *different* button on the same message still works as it did before. That keeps the fix to this bug.
-3. **Where to claim it?** A conditional `UPDATE ... RETURNING` on a dedicated `taps_claimed` column.
-   - Not `flow_runs.context`: `setRun` rewrites the whole `context` each time, so a claim stored there would be lost.
-   - Not Redis `SET NX`: it would live outside the run row and need a TTL policy.
-   - Not `SELECT ... FOR UPDATE`: it would need a lock held while `execute` sends to Telegram or Meta.
-4. **Payload format.** The display number goes in the payload, in base 36: 57 + 7 = 64 bytes at the worst case. Old 4-part payloads already in chats still work, and are claimed best-effort with the key node + button. *This depended on call 2.*
+If anyone asks *why* you chose this approach over another:
 
-## 10. After recording
-
-- Bring your work and mine into agreement: `git diff` against `recording/fix.patch`.
-- Remove the narration comments before shipping. Search for `NARRATION` (⇧⌘F) across the four files and delete those comment blocks. The short non-narration comments (for example "Claim this tap before acting on it") are meant to stay.
-- Package `Deliverables.zip` as your form describes.
+1. **Mark each tap as used instead of forcing 1 worker per contact:**
+   Even with 1 worker (`concurrency: 1`), the 2-second-apart double-tap still duplicated 20/20 times. Marking each tap fixes *both* the race and the replay, while keeping `concurrency: 8`.
+2. **What makes a tap unique (`run + node + button + display number`):**
+   - Channel message ID, `waiting_button` status, and bare payloads each broke one of the rules (double-taps, older buttons, or looping menus).
+   - *Scope:* Only an **identical repeat** of the same button on the same message is blocked. Tapping a *different* button on that same message still works just like before.
+3. **Where we store the claim (`taps_claimed` column with conditional `UPDATE ... RETURNING`):**
+   - **Why not inside `flow_runs.context`?** Because `setRun` overwrites the whole `context` JSON object every step, so a claim saved there could get wiped out.
+   - **Why not Redis `SET NX`?** That would live outside Postgres and need an expiration (TTL) policy.
+   - **Why not `SELECT ... FOR UPDATE`?** That would hold a database row lock open while waiting on slow network calls to Telegram or Meta.
+4. **Payload format:**
+   Adding `:shown` in base-36 keeps the worst-case payload at `57 + 7 = 64` bytes (Telegram's exact limit), and old 4-part payloads already sitting in users' chats still parse and get claimed best-effort as `node:button`.
 
 ---
 
-## 11. Epilogue (closing narration)
+## 7. After You Stop Recording (Cleanup & Shipping!)
 
-> "To recap: a contact tapping a button twice got the branch twice, every single time. 20 out of 20 pairs at the same moment, and still 20 out of 20 with two seconds between the taps. That second number was the turning point. It showed this wasn't only a concurrency race: nothing in `handleButton` ever asked whether a tap had already been used. The 8 workers only made it worse.
+1. **Check your work against the reference fix:**
+   Compare your `git diff` against `recording/fix.patch` to make sure nothing was missed or mistyped.
+2. **Delete all `NARRATION` comments before shipping!**
+   - Search across all files in WebStorm (`⇧⌘F` → type `NARRATION`).
+   - Delete every `// NARRATION:` and `-- NARRATION:` comment block.
+   - **Keep** the short normal comments (like `// Claim this tap before acting on it...` and `-- Button taps: one branch per tap.`).
+   - Re-run `npm test` and `npm run typecheck` one final time after deleting those comments so you know everything still passes!
+3. **Package your deliverables:**
+   Create `Deliverables.zip` following your submission form's instructions (with your clean code fix, your `ROOT-CAUSE.md`, your `recording/logs/*.txt` outputs, and your recording).
+
+---
+
+## 8. Closing Speech (Read Out Loud at the End of the Recording)
+
+> *"To recap: a contact tapping a button twice got the branch twice, every single time. 20 out of 20 pairs at the same moment, and still 20 out of 20 with two seconds between the taps. That second number was the turning point. It showed this wasn't only a concurrency race: nothing in `handleButton` ever asked whether a tap had already been used. The 8 workers only made it worse.*
 >
-> The hard part was deciding what makes a tap unique. The platform message id differs for every tap, so it can't catch a double tap. Guarding on 'waiting for a button' would have broken older buttons. The bare payload would have broken looping menus, because every pass sent the same string. What works is a number for each time buttons are shown, carried in the payload and still under Telegram's 64-byte limit, combined with the node and the button.
+> *The hard part was deciding what makes a tap unique. The platform message id differs for every tap, so it can't catch a double tap. Guarding on 'waiting for a button' would have broken older buttons. The bare payload would have broken looping menus, because every pass sent the same string. What works is a number for each time buttons are shown, carried in the payload and still under Telegram's 64-byte limit, combined with the node and the button.*
 >
-> The claim is a single conditional UPDATE in Postgres. Two workers can arrive at the same moment and exactly one wins, and no lock is ever held while we talk to Telegram or Meta. Worker concurrency is still 8.
+> *The claim is a single conditional UPDATE in Postgres. Two workers can arrive at the same moment and exactly one wins, and no lock is ever held while we talk to Telegram or Meta. Worker concurrency is still 8.*
 >
-> After the fix it's 0 out of 20 at both gaps. Three new tests fail on the old code and pass now: simultaneous pairs plus a late repeat, an older button that still resumes exactly once, and a loop that works on every pass. All 20 original tests still pass.
+> *After the fix it's 0 out of 20 at both gaps. Three new tests fail on the old code and pass now: simultaneous pairs plus a late repeat, an older button that still resumes exactly once, and a loop that works on every pass. All 20 original tests still pass.*
 >
-> What I deliberately left alone, for the next tasks: deduplicating webhook redeliveries by message id, the same claim-once rule for free-text answers on Ask steps, and `handleButton` not cancelling a competing run that's mid-`running`. Each of those is its own change with its own tests."
+> *What I deliberately left alone, for the next tasks: deduplicating webhook redeliveries by message id, the same claim-once rule for free-text answers on Ask steps, and `handleButton` not cancelling a competing run that's mid-`running`. Each of those is its own change with its own tests."*
+
+
+
+

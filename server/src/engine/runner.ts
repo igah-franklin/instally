@@ -8,29 +8,14 @@ import type { Action, ConditionData, ContactRow, FlowGraph, FlowNode, RunRow } f
 
 const MAX_STEPS = 60; // guards against loops in a badly wired flow
 
-/**
- * Button payloads carry the run and node so a tap can resume exactly where it was shown,
- * plus the display number so every display of a button set has its own payload.
- */
-// NARRATION: "The payload used to be run, node and button, so the same message shown twice in a loop produced the
-//   very same string, and two taps on it were indistinguishable. I'm adding a fifth part: the display number.
-//   It's written in base 36 to keep it short. Builder ids put the payload at 57 bytes, and Telegram silently cuts
-//   callback_data at 64. So there are 7 bytes left: one for the colon and up to six base-36 digits, which is
-//   over two billion displays per run before anything could be cut."
-export const buttonPayload = (runId: string, nodeId: string, buttonId: string, shown: number) =>
-  `pw:${runId}:${nodeId}:${buttonId}:${shown.toString(36)}`;
+/** Button payloads carry the run and node so a tap can resume exactly where it was shown. */
+export const buttonPayload = (runId: string, nodeId: string, buttonId: string) => `pw:${runId}:${nodeId}:${buttonId}`;
 
 export function parseButtonPayload(p: string | undefined) {
   if (!p?.startsWith('pw:')) return null;
-  const [, runId, nodeId, buttonId, shown] = p.split(':');
+  const [, runId, nodeId, buttonId] = p.split(':');
   if (!runId || !nodeId || !buttonId) return null;
-  // NARRATION: "The tap key is everything after the run id. The run id already picks the row, so inside that row
-  //   node + button + display number names exactly one button on exactly one message. A second tap on it has
-  //   the same key, a button from an older message has a different one, and the same button on the next pass
-  //   of a loop has a new display number. Old four-part payloads already sitting in chats have no display
-  //   number. They still work, and their key is just node + button, so even they can only be acted on once."
-  const tapKey = shown ? `${nodeId}:${buttonId}:${shown}` : `${nodeId}:${buttonId}`;
-  return { runId, nodeId, buttonId, tapKey };
+  return { runId, nodeId, buttonId };
 }
 
 async function loadGraph(flowId: string) {
@@ -145,21 +130,10 @@ async function execute(run: RunRow, node: FlowNode | undefined) {
 
       case 'message': {
         const buttons = (node.data.buttons ?? []).filter((b) => b.label?.trim());
-        // NARRATION: "Before the buttons go out, the run counts this display. One UPDATE ... RETURNING both increments
-        //   the counter and reads it back, so even two jobs on the same run can never get the same number.
-        //   Messages without buttons skip this, so they don't use up a number."
-        let shown = 0;
-        if (buttons.length) {
-          const [counted] = await q<{ buttons_shown: number }>(
-            'update flow_runs set buttons_shown = buttons_shown + 1 where id = $1 returning buttons_shown',
-            [run.id],
-          );
-          shown = counted.buttons_shown;
-        }
         await send(run, contact, {
           text: renderText(node.data.text ?? '', contact),
           imageUrl: node.data.imageUrl || undefined,
-          buttons: buttons.map((b) => ({ label: b.label, payload: buttonPayload(run.id, node!.id, b.id, shown) })),
+          buttons: buttons.map((b) => ({ label: b.label, payload: buttonPayload(run.id, node!.id, b.id) })),
         });
         if (buttons.length) return setRun(run, { status: 'waiting_button', node_id: node.id });
         node = nextNode(graph, node.id);
@@ -241,25 +215,6 @@ export async function handleButton(contactId: string, payload: string): Promise<
   if (!run) return false;
   const graph = await loadGraph(run.flow_id);
   if (!graph.nodes.some((n) => n.id === parsed.nodeId)) return false;
-
-  // Claim this tap before acting on it: the first copy of a tap runs the branch, every repeat is dropped.
-  // NARRATION: "This is the actual fix. Before, nothing here checked whether this tap had already been handled, so
-  //   a second tap 2 seconds later simply ran the branch again (the replay), and two taps at the same moment
-  //   both got through on two of the 8 worker slots (the race). Now the tap is claimed with one conditional
-  //   UPDATE: add the tap key to taps_claimed only if it isn't already there. Postgres locks the row for the
-  //   update, so when two workers arrive together the second one waits, re-checks the WHERE against the
-  //   committed row, finds its key already there and updates nothing. Exactly one tap wins, with no lock held
-  //   across any network send."
-  const claimed = await one(
-    `update flow_runs set taps_claimed = array_append(taps_claimed, $3)
-     where id = $1 and contact_id = $2 and not ($3 = any(taps_claimed))
-     returning id`,
-    [run.id, contactId, parsed.tapKey],
-  );
-  // NARRATION: "If the claim failed, this tap is a repeat. We return true, meaning 'handled', not false. False would
-  //   let the button's label fall through to the input step and keyword triggers, and could start a different
-  //   flow. The duplicate is still saved in the inbox; it just doesn't run the branch again."
-  if (!claimed) return true;
 
   // Tapping an old button supersedes any other active run.
   await q(

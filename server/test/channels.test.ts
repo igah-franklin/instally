@@ -104,14 +104,8 @@ test('Telegram: private messages and button taps; groups ignored', () => {
 });
 
 test('Button payloads fit Telegram’s 64-byte callback limit', () => {
-  // NARRATION: "36^6 - 1 is the largest display number that still fits in six base-36 digits, 'zzzzzz'. With
-  //   builder-style ids the payload is exactly 64 bytes, right at Telegram's limit and not one byte over, so the
-  //   display number can never be silently cut off."
-  const p = buttonPayload(crypto.randomUUID(), 'n_abc123', 'b_xyz789', 36 ** 6 - 1);
+  const p = buttonPayload(crypto.randomUUID(), 'n_abc123', 'b_xyz789');
   assert.ok(Buffer.byteLength(p) <= 64, `${p.length} bytes`);
   assert.deepEqual(parseButtonPayload(p)?.nodeId, 'n_abc123');
-  assert.equal(parseButtonPayload(p)?.tapKey, 'n_abc123:b_xyz789:zzzzzz');
-  // NARRATION: "Payloads sent before this change have four parts. They must still parse, with a key of node + button."
-  assert.equal(parseButtonPayload('pw:r:n:b')?.tapKey, 'n:b');
   assert.equal(parseButtonPayload('GET_STARTED'), null);
 });
