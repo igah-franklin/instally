@@ -1,0 +1,19 @@
+{
+  "name": "instareply",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Instareply — DM automation for Instagram, Messenger and Telegram",
+  "workspaces": [
+    "server",
+    "web"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w server & npm run dev -w web",
+    "migrate": "npm run migrate -w server",
+    "build": "npm run build -w server && npm run build -w web",
+    "start": "npm run start -w server",
+    "worker": "npm run worker -w server",
+    "typecheck": "npm run typecheck -w server && npm run typecheck -w web",
+    "test": "npm test -w server"
+  }
+}
