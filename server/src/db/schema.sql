@@ -103,9 +103,6 @@ create table if not exists flow_runs (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
-alter table flow_runs
-    add column if not exists buttons_shown int not null default 0,
-    add column if not exists taps_claimed text[] not null default '{}';
 create index if not exists flow_runs_waiting_idx on flow_runs (contact_id) where status in ('waiting_button','waiting_input','delayed');
 
 create table if not exists broadcasts (

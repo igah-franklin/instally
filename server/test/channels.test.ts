@@ -104,10 +104,8 @@ test('Telegram: private messages and button taps; groups ignored', () => {
 });
 
 test('Button payloads fit Telegram’s 64-byte callback limit', () => {
-  const p = buttonPayload(crypto.randomUUID(), 'n_abc123', 'b_xyz789', 36 ** 6 - 1);
+  const p = buttonPayload(crypto.randomUUID(), 'n_abc123', 'b_xyz789');
   assert.ok(Buffer.byteLength(p) <= 64, `${p.length} bytes`);
   assert.deepEqual(parseButtonPayload(p)?.nodeId, 'n_abc123');
-  assert.equal(parseButtonPayload(p)?.tapKey, 'n_abc123:b_xyz789:zzzzzz');
-  assert.equal(parseButtonPayload('pw:r:n:b')?.tapKey, 'n:b');
   assert.equal(parseButtonPayload('GET_STARTED'), null);
 });

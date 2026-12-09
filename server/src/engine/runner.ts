@@ -9,15 +9,13 @@ import type { Action, ConditionData, ContactRow, FlowGraph, FlowNode, RunRow } f
 const MAX_STEPS = 60; // guards against loops in a badly wired flow
 
 /** Button payloads carry the run and node so a tap can resume exactly where it was shown. */
-export const buttonPayload = (runId: string, nodeId: string, buttonId: string, shown: number) => `pw:${runId}:${nodeId}:${buttonId}:${shown.toString(36)}`;
+export const buttonPayload = (runId: string, nodeId: string, buttonId: string) => `pw:${runId}:${nodeId}:${buttonId}`;
 
 export function parseButtonPayload(p: string | undefined) {
   if (!p?.startsWith('pw:')) return null;
-  const [, runId, nodeId, buttonId, shown] = p.split(':');
+  const [, runId, nodeId, buttonId] = p.split(':');
   if (!runId || !nodeId || !buttonId) return null;
-
-  const tapKey = shown ? `${nodeId}:${buttonId}:${shown}` :  `${nodeId}:${buttonId}`
-  return { runId, nodeId, buttonId, tapKey };
+  return { runId, nodeId, buttonId };
 }
 
 async function loadGraph(flowId: string) {
@@ -132,18 +130,10 @@ async function execute(run: RunRow, node: FlowNode | undefined) {
 
       case 'message': {
         const buttons = (node.data.buttons ?? []).filter((b) => b.label?.trim());
-        let shown = 0;
-        if(buttons.length){
-          const [counted] = await q<{ buttons_shown:number }>(
-              'update flow_runs set buttons_shown = buttons_shown + 1 where id = $1 returning buttons_shown',
-              [run.id],
-          );
-          shown = counted.buttons_shown;
-        }
         await send(run, contact, {
           text: renderText(node.data.text ?? '', contact),
           imageUrl: node.data.imageUrl || undefined,
-          buttons: buttons.map((b) => ({ label: b.label, payload: buttonPayload(run.id, node!.id, b.id, shown) })),
+          buttons: buttons.map((b) => ({ label: b.label, payload: buttonPayload(run.id, node!.id, b.id) })),
         });
         if (buttons.length) return setRun(run, { status: 'waiting_button', node_id: node.id });
         node = nextNode(graph, node.id);
@@ -225,14 +215,6 @@ export async function handleButton(contactId: string, payload: string): Promise<
   if (!run) return false;
   const graph = await loadGraph(run.flow_id);
   if (!graph.nodes.some((n) => n.id === parsed.nodeId)) return false;
-
-  const claimed = await one(
-      `update flow_runs set taps_claimed = array_append(taps_claimed, $3) 
-       where id = $1 and contact_id = $2 and not ($3 = any(taps_claimed))
-       returning id`,
-      [run.id, contactId, parsed.tapKey]
-  )
-  if(!claimed) return true;
 
   // Tapping an old button supersedes any other active run.
   await q(
