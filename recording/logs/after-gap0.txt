@@ -1,0 +1,26 @@
+tap-burst  pairs=20  gap=0ms  started=2026-12-09T17:24:01.483Z
+
+pair  contact                        copies  result
+   1  burst-mxgedqh7-01                   1  ok
+   2  burst-mxgedqh7-02                   1  ok
+   3  burst-mxgedqh7-03                   1  ok
+   4  burst-mxgedqh7-04                   1  ok
+   5  burst-mxgedqh7-05                   1  ok
+   6  burst-mxgedqh7-06                   1  ok
+   7  burst-mxgedqh7-07                   1  ok
+   8  burst-mxgedqh7-08                   1  ok
+   9  burst-mxgedqh7-09                   1  ok
+  10  burst-mxgedqh7-10                   1  ok
+  11  burst-mxgedqh7-11                   1  ok
+  12  burst-mxgedqh7-12                   1  ok
+  13  burst-mxgedqh7-13                   1  ok
+  14  burst-mxgedqh7-14                   1  ok
+  15  burst-mxgedqh7-15                   1  ok
+  16  burst-mxgedqh7-16                   1  ok
+  17  burst-mxgedqh7-17                   1  ok
+  18  burst-mxgedqh7-18                   1  ok
+  19  burst-mxgedqh7-19                   1  ok
+  20  burst-mxgedqh7-20                   1  ok
+
+gap=0ms: 0/20 pairs did not produce exactly one copy of the branch
+payload sample: pw:d1016ee9-4f1c-4c5e-84e1-1ff6e7000ab8:menu:go:1 (49 bytes)
