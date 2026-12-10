@@ -1,0 +1,26 @@
+tap-burst  pairs=20  gap=0ms  started=2026-12-10T08:02:03.720Z
+
+pair  contact                        copies  result
+   1  burst-mxh9qwco-01                   2  DUPLICATE
+   2  burst-mxh9qwco-02                   2  DUPLICATE
+   3  burst-mxh9qwco-03                   2  DUPLICATE
+   4  burst-mxh9qwco-04                   2  DUPLICATE
+   5  burst-mxh9qwco-05                   2  DUPLICATE
+   6  burst-mxh9qwco-06                   2  DUPLICATE
+   7  burst-mxh9qwco-07                   2  DUPLICATE
+   8  burst-mxh9qwco-08                   2  DUPLICATE
+   9  burst-mxh9qwco-09                   2  DUPLICATE
+  10  burst-mxh9qwco-10                   2  DUPLICATE
+  11  burst-mxh9qwco-11                   2  DUPLICATE
+  12  burst-mxh9qwco-12                   2  DUPLICATE
+  13  burst-mxh9qwco-13                   2  DUPLICATE
+  14  burst-mxh9qwco-14                   2  DUPLICATE
+  15  burst-mxh9qwco-15                   2  DUPLICATE
+  16  burst-mxh9qwco-16                   2  DUPLICATE
+  17  burst-mxh9qwco-17                   2  DUPLICATE
+  18  burst-mxh9qwco-18                   2  DUPLICATE
+  19  burst-mxh9qwco-19                   2  DUPLICATE
+  20  burst-mxh9qwco-20                   2  DUPLICATE
+
+gap=0ms: 20/20 pairs did not produce exactly one copy of the branch
+payload sample: pw:af92832b-7c5a-41ca-8d32-56687e6cc5f8:menu:go (47 bytes)

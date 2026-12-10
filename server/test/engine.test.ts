@@ -9,7 +9,7 @@ import { migrate, pool, q } from '../src/db/index.js';
 import { startWorker } from '../src/worker.js';
 import { keywordMatches } from '../src/engine/inbound.js';
 import { redis } from '../src/redis.js';
-import { queue } from '../src/queue.js';
+import { enqueue, queue } from '../src/queue.js';
 
 let app: Awaited<ReturnType<typeof buildApp>>;
 let worker: ReturnType<typeof startWorker>;
@@ -225,4 +225,19 @@ test('test-chat contacts stay out of stats and the contact list', async () => {
   assert.equal((await api('GET', `/api/contacts?channel=${sandbox.id}`)).total, 1, 'still reachable when asked for explicitly');
 });
 
+const tap = async (externalId: string, text: string, paylod?: string) =>
+    enqueue({ kind: 'inbound', event: {kind: 'message', channelId: (await api('GET', '/api/channels'))[0].id, externalId, text, payload }});
+const out = (id: 'string', text:'string') => q<{payload: any}>(
+    `select m.paylod from messages m join contacts c on c.id=m.contact_id where c.externa_id=$1 and m.direction='out' and m.text=$2 order by m.created_at,m.id`, [id, text]
+);
 
+const btn = (m:any, l: 'string') => m.payload.buttons.find((b:any)=> b.label === 1).payload;
+const waitOut = async (id: 'string', text: 'string', n=1) => {
+  for(let i = 0; i< 100 && (await out(id, text)).length < n; i++) await sleep(100)
+};
+
+const addFlow = async (kw: 'string', body: {graph: any }) => {
+  const f  = await api('POST', '/api/flows', { name: kw});
+  await api('PUT', `/api/flows/${f.id}`, {active: true, ...body });
+  await api('PUT', `/api/flows/${f.id}/triggers`, [{type: 'keyword', config: {keywords: [kw], match: 'exact'}}]);
+};
