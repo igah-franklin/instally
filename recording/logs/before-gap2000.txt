@@ -1,26 +1,26 @@
-tap-burst  pairs=20  gap=2000ms  started=2026-12-10T08:04:50.422Z
+tap-burst  pairs=20  gap=2000ms  started=2026-12-11T09:58:59.311Z
 
 pair  contact                        copies  result
-   1  burst-mxh9ugza-01                   2  DUPLICATE
-   2  burst-mxh9ugza-02                   2  DUPLICATE
-   3  burst-mxh9ugza-03                   2  DUPLICATE
-   4  burst-mxh9ugza-04                   2  DUPLICATE
-   5  burst-mxh9ugza-05                   2  DUPLICATE
-   6  burst-mxh9ugza-06                   2  DUPLICATE
-   7  burst-mxh9ugza-07                   2  DUPLICATE
-   8  burst-mxh9ugza-08                   2  DUPLICATE
-   9  burst-mxh9ugza-09                   2  DUPLICATE
-  10  burst-mxh9ugza-10                   2  DUPLICATE
-  11  burst-mxh9ugza-11                   2  DUPLICATE
-  12  burst-mxh9ugza-12                   2  DUPLICATE
-  13  burst-mxh9ugza-13                   2  DUPLICATE
-  14  burst-mxh9ugza-14                   2  DUPLICATE
-  15  burst-mxh9ugza-15                   2  DUPLICATE
-  16  burst-mxh9ugza-16                   2  DUPLICATE
-  17  burst-mxh9ugza-17                   2  DUPLICATE
-  18  burst-mxh9ugza-18                   2  DUPLICATE
-  19  burst-mxh9ugza-19                   2  DUPLICATE
-  20  burst-mxh9ugza-20                   2  DUPLICATE
+   1  burst-mxitd4a7-01                   2  DUPLICATE
+   2  burst-mxitd4a7-02                   2  DUPLICATE
+   3  burst-mxitd4a7-03                   2  DUPLICATE
+   4  burst-mxitd4a7-04                   2  DUPLICATE
+   5  burst-mxitd4a7-05                   2  DUPLICATE
+   6  burst-mxitd4a7-06                   2  DUPLICATE
+   7  burst-mxitd4a7-07                   2  DUPLICATE
+   8  burst-mxitd4a7-08                   2  DUPLICATE
+   9  burst-mxitd4a7-09                   2  DUPLICATE
+  10  burst-mxitd4a7-10                   2  DUPLICATE
+  11  burst-mxitd4a7-11                   2  DUPLICATE
+  12  burst-mxitd4a7-12                   2  DUPLICATE
+  13  burst-mxitd4a7-13                   2  DUPLICATE
+  14  burst-mxitd4a7-14                   2  DUPLICATE
+  15  burst-mxitd4a7-15                   2  DUPLICATE
+  16  burst-mxitd4a7-16                   2  DUPLICATE
+  17  burst-mxitd4a7-17                   2  DUPLICATE
+  18  burst-mxitd4a7-18                   2  DUPLICATE
+  19  burst-mxitd4a7-19                   2  DUPLICATE
+  20  burst-mxitd4a7-20                   2  DUPLICATE
 
 gap=2000ms: 20/20 pairs did not produce exactly one copy of the branch
-payload sample: pw:7ffe887e-bb17-41de-8f48-1d7ca5e5baeb:menu:go (47 bytes)
+payload sample: pw:b49db84d-fc54-443c-9999-1f5f90559a31:menu:go (47 bytes)

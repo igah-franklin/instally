@@ -8,6 +8,7 @@ import { buildApp } from '../src/index.js';
 import { migrate, pool, q } from '../src/db/index.js';
 import { startWorker } from '../src/worker.js';
 import { keywordMatches } from '../src/engine/inbound.js';
+import { startFlow, handleButton} from "../src/engine/runner.js";
 import { redis } from '../src/redis.js';
 import { enqueue, queue } from '../src/queue.js';
 
@@ -225,19 +226,81 @@ test('test-chat contacts stay out of stats and the contact list', async () => {
   assert.equal((await api('GET', `/api/contacts?channel=${sandbox.id}`)).total, 1, 'still reachable when asked for explicitly');
 });
 
-const tap = async (externalId: string, text: string, paylod?: string) =>
-    enqueue({ kind: 'inbound', event: {kind: 'message', channelId: (await api('GET', '/api/channels'))[0].id, externalId, text, payload }});
-const out = (id: 'string', text:'string') => q<{payload: any}>(
-    `select m.paylod from messages m join contacts c on c.id=m.contact_id where c.externa_id=$1 and m.direction='out' and m.text=$2 order by m.created_at,m.id`, [id, text]
-);
+let cid = '';
+const runFlow = async (body:any) =>{
+  const f = await api(`POST`, '/api/flows', { name: 't'});
+  await api('PUT', `/api/flows/${f.id}`, {active: true, ...body});
+  cid = (await api('GET', '/api/sandbox/contact')).id;
+  await startFlow(cid, f.id);
+}
+const out   = (text:string)=> q(`select payload from messages where contact_id=$1 and text=$2 order by created_at, id`, [cid, text]);
+const btn = async(text:string, i=0) => (await out(text)).at(-1).payload.buttons[i].payload;
+const tap = (p:string) => handleButton(cid, p);
 
-const btn = (m:any, l: 'string') => m.payload.buttons.find((b:any)=> b.label === 1).payload;
-const waitOut = async (id: 'string', text: 'string', n=1) => {
-  for(let i = 0; i< 100 && (await out(id, text)).length < n; i++) await sleep(100)
-};
+test('double tap sends branch once: simultaneous + 2s later', async ()=>{
+  await runFlow({
+    "graph": {
+      "nodes": [
+        { "id": "start", "type": "start", "data": {} },
+        { "id": "menu", "type": "message", "data": { "text": "Want the guide?", "buttons": [{ "id": "go", "label": "Send it" }] } },
+        { "id": "branch", "type": "message", "data": { "text": "Here is the guide" } }
+      ],
+      "edges": [
+        { "id": "e1", "source": "start", "target": "menu" },
+        { "id": "e2", "source": "menu", "target": "branch", "sourceHandle": "btn:go" }
+      ]
+    }
+  });
+  const p = await btn('Want the guide?');
+  await Promise.all([tap(p), tap(p)]);
+  assert.equal((await out('Here is the guide')).length, 1, 'simultaneous duplicate');
+  await sleep(2000); await tap(p)
+  assert.equal((await out('Here is the guide')).length, 1, 'replay duplicate');
+})
 
-const addFlow = async (kw: 'string', body: {graph: any }) => {
-  const f  = await api('POST', '/api/flows', { name: kw});
-  await api('PUT', `/api/flows/${f.id}`, {active: true, ...body });
-  await api('PUT', `/api/flows/${f.id}/triggers`, [{type: 'keyword', config: {keywords: [kw], match: 'exact'}}]);
-};
+test('older buttons resumes once', async()=>{
+  await runFlow({
+    "graph": {
+      "nodes": [
+        { "id": "start", "type": "start", "data": {} },
+        { "id": "a", "type": "message", "data": { "text": "Menu A", "buttons": [{ "id": "next", "label": "Next" }, { "id": "other", "label": "Other" }] } },
+        { "id": "b", "type": "message", "data": { "text": "Menu B", "buttons": [{ "id": "done", "label": "Done" }] } },
+        { "id": "o", "type": "message", "data": { "text": "You picked Other" } },
+        { "id": "d", "type": "message", "data": { "text": "All done" } }
+      ],
+      "edges": [
+        { "id": "e1", "source": "start", "target": "a" },
+        { "id": "e2", "source": "a", "target": "b", "sourceHandle": "btn:next" },
+        { "id": "e3", "source": "a", "target": "o", "sourceHandle": "btn:other" },
+        { "id": "e4", "source": "b", "target": "d", "sourceHandle": "btn:done" }
+      ]
+    }
+  });
+  await tap(await btn('Menu A', 0));
+  const other = await btn('Menu A', 1);
+  await tap(other); await tap(other);
+  assert.equal((await out('You picked Other')).length, 1, 'older button replayed');
+});
+
+test('looping button works every pass once', async ()=>{
+  await runFlow({
+    "graph": {
+      "nodes": [
+        { "id": "start", "type": "start", "data": {} },
+        { "id": "menu", "type": "message", "data": { "text": "Another tip?", "buttons": [{ "id": "more", "label": "More" }] } },
+        { "id": "tip", "type": "message", "data": { "text": "Here is a tip" } }
+      ],
+      "edges": [
+        { "id": "e1", "source": "start", "target": "menu" },
+        { "id": "e2", "source": "menu", "target": "tip", "sourceHandle": "btn:more" },
+        { "id": "e3", "source": "tip", "target": "menu" }
+      ]
+    }
+  });
+  const p1  = await btn('Another tip?');
+  await tap(p1);
+  const p2  = await btn('Another tip?');
+  assert.notEqual(p2, p1, 'loop need unique payload');
+  await tap(p2); await tap(p1)
+  assert.equal((await out('Here is a tip')).length, 2)
+})
