@@ -1,26 +1,26 @@
-tap-burst  pairs=20  gap=0ms  started=2026-12-14T07:34:26.179Z
+tap-burst  pairs=20  gap=0ms  started=2026-12-14T09:31:47.995Z
 
 pair  contact                        copies  result
-   1  burst-mxmyis1v-01                   1  ok
-   2  burst-mxmyis1v-02                   1  ok
-   3  burst-mxmyis1v-03                   1  ok
-   4  burst-mxmyis1v-04                   1  ok
-   5  burst-mxmyis1v-05                   1  ok
-   6  burst-mxmyis1v-06                   1  ok
-   7  burst-mxmyis1v-07                   1  ok
-   8  burst-mxmyis1v-08                   1  ok
-   9  burst-mxmyis1v-09                   1  ok
-  10  burst-mxmyis1v-10                   1  ok
-  11  burst-mxmyis1v-11                   1  ok
-  12  burst-mxmyis1v-12                   1  ok
-  13  burst-mxmyis1v-13                   1  ok
-  14  burst-mxmyis1v-14                   1  ok
-  15  burst-mxmyis1v-15                   1  ok
-  16  burst-mxmyis1v-16                   1  ok
-  17  burst-mxmyis1v-17                   1  ok
-  18  burst-mxmyis1v-18                   1  ok
-  19  burst-mxmyis1v-19                   1  ok
-  20  burst-mxmyis1v-20                   1  ok
+   1  burst-mxn2ppjv-01                   2  DUPLICATE
+   2  burst-mxn2ppjv-02                   2  DUPLICATE
+   3  burst-mxn2ppjv-03                   2  DUPLICATE
+   4  burst-mxn2ppjv-04                   2  DUPLICATE
+   5  burst-mxn2ppjv-05                   2  DUPLICATE
+   6  burst-mxn2ppjv-06                   2  DUPLICATE
+   7  burst-mxn2ppjv-07                   2  DUPLICATE
+   8  burst-mxn2ppjv-08                   2  DUPLICATE
+   9  burst-mxn2ppjv-09                   2  DUPLICATE
+  10  burst-mxn2ppjv-10                   2  DUPLICATE
+  11  burst-mxn2ppjv-11                   2  DUPLICATE
+  12  burst-mxn2ppjv-12                   2  DUPLICATE
+  13  burst-mxn2ppjv-13                   2  DUPLICATE
+  14  burst-mxn2ppjv-14                   2  DUPLICATE
+  15  burst-mxn2ppjv-15                   2  DUPLICATE
+  16  burst-mxn2ppjv-16                   2  DUPLICATE
+  17  burst-mxn2ppjv-17                   2  DUPLICATE
+  18  burst-mxn2ppjv-18                   2  DUPLICATE
+  19  burst-mxn2ppjv-19                   2  DUPLICATE
+  20  burst-mxn2ppjv-20                   2  DUPLICATE
 
-gap=0ms: 0/20 pairs did not produce exactly one copy of the branch
-payload sample: pw:612623e9-1b4f-4bd4-9340-4ac7cd3b5007:menu:go:1 (49 bytes)
+gap=0ms: 20/20 pairs did not produce exactly one copy of the branch
+payload sample: pw:2911de4f-cbd7-4309-84f5-fd67ec15456b:menu:go (47 bytes)

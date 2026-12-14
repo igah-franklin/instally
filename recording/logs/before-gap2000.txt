@@ -1,26 +1,26 @@
-tap-burst  pairs=20  gap=2000ms  started=2026-12-14T07:31:50.745Z
+tap-burst  pairs=20  gap=2000ms  started=2026-12-14T09:32:13.066Z
 
 pair  contact                        copies  result
-   1  burst-mxmyfg48-01                   1  ok
-   2  burst-mxmyfg48-02                   1  ok
-   3  burst-mxmyfg48-03                   1  ok
-   4  burst-mxmyfg48-04                   1  ok
-   5  burst-mxmyfg48-05                   1  ok
-   6  burst-mxmyfg48-06                   1  ok
-   7  burst-mxmyfg48-07                   1  ok
-   8  burst-mxmyfg48-08                   1  ok
-   9  burst-mxmyfg48-09                   1  ok
-  10  burst-mxmyfg48-10                   1  ok
-  11  burst-mxmyfg48-11                   1  ok
-  12  burst-mxmyfg48-12                   1  ok
-  13  burst-mxmyfg48-13                   1  ok
-  14  burst-mxmyfg48-14                   1  ok
-  15  burst-mxmyfg48-15                   1  ok
-  16  burst-mxmyfg48-16                   1  ok
-  17  burst-mxmyfg48-17                   1  ok
-  18  burst-mxmyfg48-18                   1  ok
-  19  burst-mxmyfg48-19                   1  ok
-  20  burst-mxmyfg48-20                   1  ok
+   1  burst-mxn2q8w9-01                   2  DUPLICATE
+   2  burst-mxn2q8w9-02                   2  DUPLICATE
+   3  burst-mxn2q8w9-03                   2  DUPLICATE
+   4  burst-mxn2q8w9-04                   2  DUPLICATE
+   5  burst-mxn2q8w9-05                   2  DUPLICATE
+   6  burst-mxn2q8w9-06                   2  DUPLICATE
+   7  burst-mxn2q8w9-07                   2  DUPLICATE
+   8  burst-mxn2q8w9-08                   2  DUPLICATE
+   9  burst-mxn2q8w9-09                   2  DUPLICATE
+  10  burst-mxn2q8w9-10                   2  DUPLICATE
+  11  burst-mxn2q8w9-11                   2  DUPLICATE
+  12  burst-mxn2q8w9-12                   2  DUPLICATE
+  13  burst-mxn2q8w9-13                   2  DUPLICATE
+  14  burst-mxn2q8w9-14                   2  DUPLICATE
+  15  burst-mxn2q8w9-15                   2  DUPLICATE
+  16  burst-mxn2q8w9-16                   2  DUPLICATE
+  17  burst-mxn2q8w9-17                   2  DUPLICATE
+  18  burst-mxn2q8w9-18                   2  DUPLICATE
+  19  burst-mxn2q8w9-19                   2  DUPLICATE
+  20  burst-mxn2q8w9-20                   2  DUPLICATE
 
-gap=2000ms: 0/20 pairs did not produce exactly one copy of the branch
-payload sample: pw:023b117e-d273-436a-9ca4-5a10a964dc0c:menu:go:1 (49 bytes)
+gap=2000ms: 20/20 pairs did not produce exactly one copy of the branch
+payload sample: pw:3598490e-3a52-46ef-bfe6-8b0b468d13c4:menu:go (47 bytes)
