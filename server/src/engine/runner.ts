@@ -14,10 +14,9 @@ export const buttonPayload = (runId: string, nodeId: string, buttonId: string, s
 
 export function parseButtonPayload(p: string | undefined) {
   if (!p?.startsWith('pw:')) return null;
-  const [, runId, nodeId, buttonId, shown] = p.split(':');
+  const [, runId, nodeId, buttonId] = p.split(':');
   if (!runId || !nodeId || !buttonId) return null;
-  const tapKey = shown ? `${nodeId}:${buttonId}:${shown}` : `${nodeId}:${buttonId}`;
-  return { runId, nodeId, buttonId, tapKey };
+  return { runId, nodeId, buttonId, tapKey: p.slice(runId.length +4) };
 }
 
 async function loadGraph(flowId: string) {
@@ -132,7 +131,7 @@ async function execute(run: RunRow, node: FlowNode | undefined) {
 
       case 'message': {
         const buttons = (node.data.buttons ?? []).filter((b) => b.label?.trim());
-        const shown = buttons.length ? (await one('update flow_runs set buttons_shown=buttons_shown+1 where id=$1 returning buttons_shown', [run.id])).buttons_shown : 0;
+        const shown = buttons.length && (await one('update flow_runs set buttons_shown=buttons_shown+1 where id=$1 returning buttons_shown as shown', [run.id])).shown
         await send(run, contact, {
           text: renderText(node.data.text ?? '', contact),
           imageUrl: node.data.imageUrl || undefined,
@@ -218,10 +217,8 @@ export async function handleButton(contactId: string, payload: string): Promise<
   if (!run) return false;
   const graph = await loadGraph(run.flow_id);
   if (!graph.nodes.some((n) => n.id === parsed.nodeId)) return false;
- const claimed = await one(`
- update flow_runs set taps_claimed=array_append(taps_claimed, $3) where id=$1 and contact_id=$2 and not ($3=any(taps_claimed)) returning id
- `, [run.id, contactId, parsed.tapKey],);
- if(!claimed) return true;
+  if(!(await one('update flow_runs set taps_claimed=taps_claimed||$2 where id =$1 and not ($2=any(taps_claimed)) returning id', [run.id, parsed.tapKey]))) return true
+
   // Tapping an old button supersedes any other active run.
   await q(
     `update flow_runs set status = 'cancelled' where contact_id = $1 and id <> $2 and status in ('waiting_button','waiting_input','delayed')`,

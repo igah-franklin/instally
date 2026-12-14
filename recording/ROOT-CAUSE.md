@@ -31,7 +31,7 @@ Logs: `recording/logs/before-gap0.txt`, `before-gap2000.txt`, `after-gap0.txt`, 
 1. `flow_runs` gets `buttons_shown int` and `taps_claimed text[]`. The idempotent `alter table` sits before the `flow_runs` index so concurrent boots can't deadlock.
 2. Each time buttons are sent, `update ... set buttons_shown = buttons_shown + 1 returning` gives that display its own number. It's appended to the payload in base 36: `pw:<run>:<node>:<button>:<n>`. The worst case is exactly 64 bytes, Telegram's `callback_data` limit, and a test enforces it.
 3. `handleButton` claims the tap before running anything:
-   `update flow_runs set taps_claimed = array_append(taps_claimed, $key) where id = $run and contact_id = $contact and not ($key = any(taps_claimed)) returning id`.
+   `update flow_runs set taps_claimed = taps_claimed || $key where id = $run and not ($key = any(taps_claimed)) returning id`.
    Postgres re-checks the WHERE after a concurrent update commits, so exactly one of two simultaneous taps wins. A repeat returns "handled" without running the branch, so the button label doesn't fall through to keyword triggers. No lock is held across a network send.
 4. Old 4-part payloads already in chats still resume. They're claimed with the key `node:button`.
 

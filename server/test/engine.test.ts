@@ -8,9 +8,10 @@ import { buildApp } from '../src/index.js';
 import { migrate, pool, q } from '../src/db/index.js';
 import { startWorker } from '../src/worker.js';
 import { keywordMatches } from '../src/engine/inbound.js';
-import { startFlow, handleButton} from "../src/engine/runner.js";
+import {handleButton as tap } from "../src/engine/runner.js";
+import data from '../../recording/test-flows.json' with { type: 'json'}
 import { redis } from '../src/redis.js';
-import { enqueue, queue } from '../src/queue.js';
+import { queue } from '../src/queue.js';
 
 let app: Awaited<ReturnType<typeof buildApp>>;
 let worker: ReturnType<typeof startWorker>;
@@ -25,10 +26,23 @@ const api = async (method: string, url: string, payload?: unknown) => {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function sandboxMessages() {
+async function sandboxMessages(text?: string) {
   const c = await api('GET', '/api/sandbox/contact');
   if (!c) return [];
-  return api('GET', `/api/contacts/${c.id}/messages`);
+  const msgs = await api('GET', `/api/contacts/${c.id}/messages`);
+  return text ? msgs.filter((m: any) => m.text === text) : msgs;
+}
+
+async function getButton(text: string, index = 0) {
+  const msgs = await sandboxMessages(text);
+  return msgs.at(-1).payload.buttons[index].payload as string;
+}
+
+async function createFlow(name: string, body: { graph: any }, triggers?: any[]) {
+  const flow = await api('POST', '/api/flows', { name });
+  await api('PUT', `/api/flows/${flow.id}`, { active: true, ...body });
+  if (triggers) await api('PUT', `/api/flows/${flow.id}/triggers`, triggers);
+  return flow;
 }
 
 /** Wait until the conversation has at least `n` messages. */
@@ -80,28 +94,29 @@ test('signup creates a sandbox channel', async () => {
 });
 
 test('keyword → buttons → email input with validation → tag + field → personalised reply', async () => {
-  const flow = await api('POST', '/api/flows', { name: 'Pricing' });
-  await api('PUT', `/api/flows/${flow.id}`, {
-    active: true,
-    graph: {
-      nodes: [
-        { id: 'start', type: 'start', data: {} },
-        { id: 'm1', type: 'message', data: { text: 'Hi {{first_name}}! Want the price list?', buttons: [{ id: 'yes', label: 'Yes please' }, { id: 'no', label: 'Not now' }] } },
-        { id: 'ask', type: 'input', data: { question: "What's your email?", field: 'email', validate: 'email' } },
-        { id: 'act', type: 'action', data: { actions: [{ type: 'add_tag', tag: 'lead' }] } },
-        { id: 'm2', type: 'message', data: { text: 'Sent to {{email}} ✅' } },
-        { id: 'm3', type: 'message', data: { text: 'No worries!' } },
-      ],
-      edges: [
-        { id: 'e1', source: 'start', target: 'm1', sourceHandle: 'next' },
-        { id: 'e2', source: 'm1', target: 'ask', sourceHandle: 'btn:yes' },
-        { id: 'e3', source: 'm1', target: 'm3', sourceHandle: 'btn:no' },
-        { id: 'e4', source: 'ask', target: 'act', sourceHandle: 'next' },
-        { id: 'e5', source: 'act', target: 'm2', sourceHandle: 'next' },
-      ],
+  const flow = await createFlow(
+    'Pricing',
+    {
+      graph: {
+        nodes: [
+          { id: 'start', type: 'start', data: {} },
+          { id: 'm1', type: 'message', data: { text: 'Hi {{first_name}}! Want the price list?', buttons: [{ id: 'yes', label: 'Yes please' }, { id: 'no', label: 'Not now' }] } },
+          { id: 'ask', type: 'input', data: { question: "What's your email?", field: 'email', validate: 'email' } },
+          { id: 'act', type: 'action', data: { actions: [{ type: 'add_tag', tag: 'lead' }] } },
+          { id: 'm2', type: 'message', data: { text: 'Sent to {{email}} ✅' } },
+          { id: 'm3', type: 'message', data: { text: 'No worries!' } },
+        ],
+        edges: [
+          { id: 'e1', source: 'start', target: 'm1', sourceHandle: 'next' },
+          { id: 'e2', source: 'm1', target: 'ask', sourceHandle: 'btn:yes' },
+          { id: 'e3', source: 'm1', target: 'm3', sourceHandle: 'btn:no' },
+          { id: 'e4', source: 'ask', target: 'act', sourceHandle: 'next' },
+          { id: 'e5', source: 'act', target: 'm2', sourceHandle: 'next' },
+        ],
+      },
     },
-  });
-  await api('PUT', `/api/flows/${flow.id}/triggers`, [{ type: 'keyword', config: { keywords: ['price', 'pricing'], match: 'contains' } }]);
+    [{ type: 'keyword', config: { keywords: ['price', 'pricing'], match: 'contains' } }],
+  );
 
   await api('POST', '/api/sandbox/send', { text: "what's the price?" });
   let msgs = await waitFor(2);
@@ -111,8 +126,8 @@ test('keyword → buttons → email input with validation → tag + field → pe
   assert.equal(greeting.payload.buttons.length, 2);
 
   // Tap "Yes please"
-  const yes = greeting.payload.buttons.find((b: any) => b.label === 'Yes please');
-  await api('POST', '/api/sandbox/send', { text: 'Yes please', payload: yes.payload });
+  const yes = await getButton('Hi Ada! Want the price list?', 0);
+  await api('POST', '/api/sandbox/send', { text: 'Yes please', payload: yes });
   msgs = await waitFor(4);
   assert.equal(msgs[3].text, "What's your email?");
 
@@ -134,26 +149,27 @@ test('keyword → buttons → email input with validation → tag + field → pe
 });
 
 test('condition branches on tag, delay resumes via the queue', async () => {
-  const flow = await api('POST', '/api/flows', { name: 'Follow-up' });
-  await api('PUT', `/api/flows/${flow.id}`, {
-    active: true,
-    graph: {
-      nodes: [
-        { id: 'start', type: 'start', data: {} },
-        { id: 'c', type: 'condition', data: { kind: 'has_tag', tag: 'lead' } },
-        { id: 'd', type: 'delay', data: { seconds: 1 } },
-        { id: 'known', type: 'message', data: { text: 'Welcome back, lead!' } },
-        { id: 'new', type: 'message', data: { text: 'Who are you?' } },
-      ],
-      edges: [
-        { id: 'a', source: 'start', target: 'c' },
-        { id: 'b', source: 'c', target: 'd', sourceHandle: 'true' },
-        { id: 'c2', source: 'c', target: 'new', sourceHandle: 'false' },
-        { id: 'e', source: 'd', target: 'known' },
-      ],
+  await createFlow(
+    'Follow-up',
+    {
+      graph: {
+        nodes: [
+          { id: 'start', type: 'start', data: {} },
+          { id: 'c', type: 'condition', data: { kind: 'has_tag', tag: 'lead' } },
+          { id: 'd', type: 'delay', data: { seconds: 1 } },
+          { id: 'known', type: 'message', data: { text: 'Welcome back, lead!' } },
+          { id: 'new', type: 'message', data: { text: 'Who are you?' } },
+        ],
+        edges: [
+          { id: 'a', source: 'start', target: 'c' },
+          { id: 'b', source: 'c', target: 'd', sourceHandle: 'true' },
+          { id: 'c2', source: 'c', target: 'new', sourceHandle: 'false' },
+          { id: 'e', source: 'd', target: 'known' },
+        ],
+      },
     },
-  });
-  await api('PUT', `/api/flows/${flow.id}/triggers`, [{ type: 'keyword', config: { keywords: ['followup'], match: 'exact' } }]);
+    [{ type: 'keyword', config: { keywords: ['followup'], match: 'exact' } }],
+  );
   const before = (await sandboxMessages()).length;
   await api('POST', '/api/sandbox/send', { text: 'followup' });
   await sleep(400);
@@ -163,18 +179,19 @@ test('condition branches on tag, delay resumes via the queue', async () => {
 });
 
 test('comment trigger replies once per person per post', async () => {
-  const flow = await api('POST', '/api/flows', { name: 'Giveaway' });
-  await api('PUT', `/api/flows/${flow.id}`, {
-    active: true,
-    graph: {
-      nodes: [
-        { id: 'start', type: 'start', data: {} },
-        { id: 'm', type: 'message', data: { text: 'Here is your link 🎁' } },
-      ],
-      edges: [{ id: 'e', source: 'start', target: 'm' }],
+  await createFlow(
+    'Giveaway',
+    {
+      graph: {
+        nodes: [
+          { id: 'start', type: 'start', data: {} },
+          { id: 'm', type: 'message', data: { text: 'Here is your link 🎁' } },
+        ],
+        edges: [{ id: 'e', source: 'start', target: 'm' }],
+      },
     },
-  });
-  await api('PUT', `/api/flows/${flow.id}/triggers`, [{ type: 'comment', config: { keywords: ['link'], postIds: ['post1'] } }]);
+    [{ type: 'comment', config: { keywords: ['link'], postIds: ['post1'] } }],
+  );
 
   const before = (await sandboxMessages()).length;
   await api('POST', '/api/sandbox/send', { comment: { text: 'wrong post link', postId: 'other' } });
@@ -226,81 +243,35 @@ test('test-chat contacts stay out of stats and the contact list', async () => {
   assert.equal((await api('GET', `/api/contacts?channel=${sandbox.id}`)).total, 1, 'still reachable when asked for explicitly');
 });
 
-let cid = '';
-const runFlow = async (body:any) =>{
-  const f = await api(`POST`, '/api/flows', { name: 't'});
-  await api('PUT', `/api/flows/${f.id}`, {active: true, ...body});
-  cid = (await api('GET', '/api/sandbox/contact')).id;
-  await startFlow(cid, f.id);
-}
-const out   = (text:string)=> q(`select payload from messages where contact_id=$1 and text=$2 order by created_at, id`, [cid, text]);
-const btn = async(text:string, i=0) => (await out(text)).at(-1).payload.buttons[i].payload;
-const tap = (p:string) => handleButton(cid, p);
+const run = async (i:number) => (await api('POST', '/api/sandbox/run', { flowId: (await createFlow('t', data.flows[i])).id})).contactId;
+const chk = async (t:string, n=1)=> assert.equal((await sandboxMessages(t)).length, n);
 
-test('double tap sends branch once: simultaneous + 2s later', async ()=>{
-  await runFlow({
-    "graph": {
-      "nodes": [
-        { "id": "start", "type": "start", "data": {} },
-        { "id": "menu", "type": "message", "data": { "text": "Want the guide?", "buttons": [{ "id": "go", "label": "Send it" }] } },
-        { "id": "branch", "type": "message", "data": { "text": "Here is the guide" } }
-      ],
-      "edges": [
-        { "id": "e1", "source": "start", "target": "menu" },
-        { "id": "e2", "source": "menu", "target": "branch", "sourceHandle": "btn:go" }
-      ]
-    }
-  });
-  const p = await btn('Want the guide?');
-  await Promise.all([tap(p), tap(p)]);
-  assert.equal((await out('Here is the guide')).length, 1, 'simultaneous duplicate');
-  await sleep(2000); await tap(p)
-  assert.equal((await out('Here is the guide')).length, 1, 'replay duplicate');
-})
-
-test('older buttons resumes once', async()=>{
-  await runFlow({
-    "graph": {
-      "nodes": [
-        { "id": "start", "type": "start", "data": {} },
-        { "id": "a", "type": "message", "data": { "text": "Menu A", "buttons": [{ "id": "next", "label": "Next" }, { "id": "other", "label": "Other" }] } },
-        { "id": "b", "type": "message", "data": { "text": "Menu B", "buttons": [{ "id": "done", "label": "Done" }] } },
-        { "id": "o", "type": "message", "data": { "text": "You picked Other" } },
-        { "id": "d", "type": "message", "data": { "text": "All done" } }
-      ],
-      "edges": [
-        { "id": "e1", "source": "start", "target": "a" },
-        { "id": "e2", "source": "a", "target": "b", "sourceHandle": "btn:next" },
-        { "id": "e3", "source": "a", "target": "o", "sourceHandle": "btn:other" },
-        { "id": "e4", "source": "b", "target": "d", "sourceHandle": "btn:done" }
-      ]
-    }
-  });
-  await tap(await btn('Menu A', 0));
-  const other = await btn('Menu A', 1);
-  await tap(other); await tap(other);
-  assert.equal((await out('You picked Other')).length, 1, 'older button replayed');
+test('double tap', async () => {
+  const c = await run(0), p =await getButton('Want the guide?');
+  await Promise.all([tap(c, p), tap(c, p)]);
+  await chk('Here is the guide');
+  await sleep(2000); await tap(c, p);
+  await chk('Here is the guide');
 });
 
-test('looping button works every pass once', async ()=>{
-  await runFlow({
-    "graph": {
-      "nodes": [
-        { "id": "start", "type": "start", "data": {} },
-        { "id": "menu", "type": "message", "data": { "text": "Another tip?", "buttons": [{ "id": "more", "label": "More" }] } },
-        { "id": "tip", "type": "message", "data": { "text": "Here is a tip" } }
-      ],
-      "edges": [
-        { "id": "e1", "source": "start", "target": "menu" },
-        { "id": "e2", "source": "menu", "target": "tip", "sourceHandle": "btn:more" },
-        { "id": "e3", "source": "tip", "target": "menu" }
-      ]
-    }
-  });
-  const p1  = await btn('Another tip?');
-  await tap(p1);
-  const p2  = await btn('Another tip?');
-  assert.notEqual(p2, p1, 'loop need unique payload');
-  await tap(p2); await tap(p1)
-  assert.equal((await out('Here is a tip')).length, 2)
+test('older button', async ()=>{
+  const c = await run(1), p= await getButton('Menu A', 1);
+  await tap(c, await getButton('Menu A', 0));
+  await tap(c, p); await tap(c, p);
+  await chk('You picked Other');
+});
+
+test('looping menu', async ()=>{
+  const c = await run(2), p1 =await getButton('Another tip?');
+  await tap(c, p1);
+  const p2 = await getButton('Another tip?');
+  assert.notEqual(p2, p1);
+  await tap(c, p2); await tap(c, p1)
+  await chk('Here is a tip', 2)
 })
+
+
+
+
+
+
