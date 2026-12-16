@@ -1,26 +1,26 @@
-tap-burst  pairs=20  gap=0ms  started=2026-12-14T09:31:47.995Z
+tap-burst  pairs=20  gap=0ms  started=2026-12-16T14:59:12.567Z
 
 pair  contact                        copies  result
-   1  burst-mxn2ppjv-01                   2  DUPLICATE
-   2  burst-mxn2ppjv-02                   2  DUPLICATE
-   3  burst-mxn2ppjv-03                   2  DUPLICATE
-   4  burst-mxn2ppjv-04                   2  DUPLICATE
-   5  burst-mxn2ppjv-05                   2  DUPLICATE
-   6  burst-mxn2ppjv-06                   2  DUPLICATE
-   7  burst-mxn2ppjv-07                   2  DUPLICATE
-   8  burst-mxn2ppjv-08                   2  DUPLICATE
-   9  burst-mxn2ppjv-09                   2  DUPLICATE
-  10  burst-mxn2ppjv-10                   2  DUPLICATE
-  11  burst-mxn2ppjv-11                   2  DUPLICATE
-  12  burst-mxn2ppjv-12                   2  DUPLICATE
-  13  burst-mxn2ppjv-13                   2  DUPLICATE
-  14  burst-mxn2ppjv-14                   2  DUPLICATE
-  15  burst-mxn2ppjv-15                   2  DUPLICATE
-  16  burst-mxn2ppjv-16                   2  DUPLICATE
-  17  burst-mxn2ppjv-17                   2  DUPLICATE
-  18  burst-mxn2ppjv-18                   2  DUPLICATE
-  19  burst-mxn2ppjv-19                   2  DUPLICATE
-  20  burst-mxn2ppjv-20                   2  DUPLICATE
+   1  burst-mxq9agqf-01                   1  ok
+   2  burst-mxq9agqf-02                   1  ok
+   3  burst-mxq9agqf-03                   1  ok
+   4  burst-mxq9agqf-04                   1  ok
+   5  burst-mxq9agqf-05                   1  ok
+   6  burst-mxq9agqf-06                   1  ok
+   7  burst-mxq9agqf-07                   1  ok
+   8  burst-mxq9agqf-08                   1  ok
+   9  burst-mxq9agqf-09                   1  ok
+  10  burst-mxq9agqf-10                   1  ok
+  11  burst-mxq9agqf-11                   1  ok
+  12  burst-mxq9agqf-12                   1  ok
+  13  burst-mxq9agqf-13                   1  ok
+  14  burst-mxq9agqf-14                   1  ok
+  15  burst-mxq9agqf-15                   1  ok
+  16  burst-mxq9agqf-16                   1  ok
+  17  burst-mxq9agqf-17                   1  ok
+  18  burst-mxq9agqf-18                   1  ok
+  19  burst-mxq9agqf-19                   1  ok
+  20  burst-mxq9agqf-20                   1  ok
 
-gap=0ms: 20/20 pairs did not produce exactly one copy of the branch
-payload sample: pw:2911de4f-cbd7-4309-84f5-fd67ec15456b:menu:go (47 bytes)
+gap=0ms: 0/20 pairs did not produce exactly one copy of the branch
+payload sample: pw:70d54030-ae29-4751-bf35-922eabc9fa6a:menu:go:1 (49 bytes)

@@ -8,6 +8,8 @@ import { buildApp } from '../src/index.js';
 import { migrate, pool, q } from '../src/db/index.js';
 import { startWorker } from '../src/worker.js';
 import { keywordMatches } from '../src/engine/inbound.js';
+import { handleButton as tap } from "../src/engine/runner";
+import data from '../../recording/test-flows.json' with { type: 'json'};
 import { redis } from '../src/redis.js';
 import { queue } from '../src/queue.js';
 
@@ -241,7 +243,29 @@ test('test-chat contacts stay out of stats and the contact list', async () => {
   assert.equal((await api('GET', `/api/contacts?channel=${sandbox.id}`)).total, 1, 'still reachable when asked for explicitly');
 });
 
+const run = async (i: number)=> (await api('POST', '/api/sandbox/run', { flowId:(await createFlow('t', data.flows[i])).id})).contactId;
+const chk = async (t:string, n=1)=>assert.equal((await sandboxMessages(t)).length, n);
 
+test('double tap', async ()=>{
+  const c = await run(0), p=await getButton('Want the guide?');
+  await Promise.all([tap(c,p), tap(c, p)]);
+  await chk('Here is the guide');
+  await sleep(2000); await tap(c, p);
+  await chk('Here is the guide');
+});
 
+test('older button', async ()=>{
+  const c = await run(1), p=await getButton('Menu A', 1);
+  await tap(c, await getButton('Menu A', 0));
+  await tap(c, p); await tap(c, p);
+  await chk('You picked the Other');
+});
 
-
+test('looping menu', async ()=>{
+  const c = await run(2), p1=await getButton('Another tip?');
+  await tap(c, p1);
+  const p2 = await getButton('Another tip?');
+  assert.notEquall(p2, p1);
+  await tap(c, p12); await tap(c, p1);
+  await chk('Here is a tip', 2);
+});
